@@ -504,6 +504,63 @@ def _block_device_aliases(count):
     return devices
 
 
+class ExistsErrorTests(unittest.TestCase):
+    """Tests for SnapmExistsError and its resource-specific subclasses."""
+
+    def test_base_default_message_and_name(self):
+        err = snapm.SnapmExistsError("res0")
+        self.assertEqual(err.name, "res0")
+        self.assertEqual(str(err), "Resource named 'res0' already exists")
+
+    def test_base_custom_message(self):
+        err = snapm.SnapmExistsError("res0", msg="custom")
+        self.assertEqual(err.name, "res0")
+        self.assertEqual(str(err), "custom")
+
+    def test_subclasses_inherit_exists_error(self):
+        for cls in (
+            snapm.SnapmSnapsetExistsError,
+            snapm.SnapmScheduleExistsError,
+            snapm.SnapmBootEntryExistsError,
+            snapm.SnapmRevertEntryExistsError,
+        ):
+            self.assertTrue(issubclass(cls, snapm.SnapmExistsError))
+            self.assertTrue(issubclass(cls, snapm.SnapmError))
+
+    def test_snapset_exists_error(self):
+        err = snapm.SnapmSnapsetExistsError("set0")
+        self.assertEqual(err.name, "set0")
+        self.assertEqual(err.snapset_name, "set0")
+        self.assertEqual(str(err), "Snapshot set named 'set0' already exists")
+
+    def test_schedule_exists_error(self):
+        err = snapm.SnapmScheduleExistsError("sched0")
+        self.assertEqual(err.schedule_name, "sched0")
+        self.assertEqual(str(err), "Schedule named 'sched0' already exists")
+
+    def test_boot_entry_exists_error(self):
+        err = snapm.SnapmBootEntryExistsError("set0")
+        self.assertEqual(
+            str(err), "Boot entry already associated with snapshot set 'set0'"
+        )
+
+    def test_revert_entry_exists_error(self):
+        err = snapm.SnapmRevertEntryExistsError("set0")
+        self.assertEqual(
+            str(err), "Revert entry already associated with snapshot set 'set0'"
+        )
+
+    def test_subclasses_do_not_accept_msg(self):
+        for cls in (
+            snapm.SnapmSnapsetExistsError,
+            snapm.SnapmScheduleExistsError,
+            snapm.SnapmBootEntryExistsError,
+            snapm.SnapmRevertEntryExistsError,
+        ):
+            with self.assertRaises(TypeError):
+                cls("name", "custom message")
+
+
 class MountInfoReaderTests(unittest.TestCase):
     """Test the MountInfoReader class."""
 
