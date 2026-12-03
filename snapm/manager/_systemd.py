@@ -506,7 +506,7 @@ def sort_units(unit_names: list):
     # Map each unit to the set of units that must be stopped after it
     precedes = {unit: set() for unit in units}
     for unit in units:
-        (depends, depended) = _unit_dependencies(unit)
+        depends, depended = _unit_dependencies(unit)
         # This unit must be stopped before the units that it depends upon
         precedes[unit].update(depends & unit_set)
         # Units that depend upon this unit must be stopped before it

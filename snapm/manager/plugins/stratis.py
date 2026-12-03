@@ -247,7 +247,7 @@ class StratisSnapshot(Snapshot):
 
     @property
     def status(self):
-        (_, filesystem) = self._get_dbus_cache()
+        _, filesystem = self._get_dbus_cache()
         try:
             if filesystem.MergeScheduled() is True:
                 return SnapStatus.REVERTING
@@ -260,7 +260,7 @@ class StratisSnapshot(Snapshot):
 
     @property
     def size(self):
-        (_, filesystem) = self._get_dbus_cache()
+        _, filesystem = self._get_dbus_cache()
         try:
             return int(filesystem.Size())
         except DbusClientMissingPropertyError:  # pragma: no cover
@@ -270,7 +270,7 @@ class StratisSnapshot(Snapshot):
 
     @property
     def free(self):
-        (pool, _) = self._get_dbus_cache()
+        pool, _ = self._get_dbus_cache()
         try:
             size = int(pool.TotalPhysicalSize())
         except DbusClientMissingPropertyError:  # pragma: no cover
@@ -317,7 +317,7 @@ class StratisSnapshot(Snapshot):
                     f"Failed to communicate with stratisd: {err}"
                 ) from err
 
-            (pool, filesystem) = _get_pool_filesystem(
+            pool, filesystem = _get_pool_filesystem(
                 managed_objects, self.pool_name, self.fs_name
             )
             self._pool = pool
@@ -447,7 +447,7 @@ def _pool_free_space_bytes(managed_objects, pool_name):
     Return the free space available as bytes for the Stratis pool named
     ``pool_name``.
     """
-    (pool, _) = _get_pool_filesystem(managed_objects, pool_name, None)
+    pool, _ = _get_pool_filesystem(managed_objects, pool_name, None)
     try:
         size = int(pool.TotalPhysicalSize())
         used = int(pool.TotalPhysicalUsed()[1]) if pool.TotalPhysicalUsed()[0] else 0
@@ -462,7 +462,7 @@ def _fs_size_bytes(managed_objects, pool_name, fs_name):
     """
     Return the size of the specified filesystem in bytes.
     """
-    (_, filesystem) = _get_pool_filesystem(managed_objects, pool_name, fs_name)
+    _, filesystem = _get_pool_filesystem(managed_objects, pool_name, fs_name)
     try:
         return int(filesystem.Size())
     except DbusClientMissingPropertyError as err:  # pragma: no cover
@@ -581,7 +581,7 @@ class Stratis(Plugin):
             except ValueError:
                 continue
             if fields is not None:
-                (snapset, timestamp, mount_point) = fields
+                snapset, timestamp, mount_point = fields
                 full_name = f"{pool_name}/{filesystem_name}"
                 self._log_debug("Found %s snapshot: %s", self.name, full_name)
                 cache_pool = MOPool(managed_objects[pool_object_path])
@@ -750,18 +750,18 @@ class Stratis(Plugin):
             fs_name,
             mount_point,
         )
-        (pool_object_path, _) = next(
+        pool_object_path, _ = next(
             pools(props={"Name": pool_name})
             .require_unique_match(True)
             .search(managed_objects)
         )
-        (origin_fs_object_path, _) = next(
+        origin_fs_object_path, _ = next(
             filesystems(props={"Name": fs_name, "Pool": pool_object_path})
             .require_unique_match(True)
             .search(managed_objects)
         )
 
-        ((changed, _), return_code, message) = Pool.Methods.SnapshotFilesystem(
+        (changed, _), return_code, message = Pool.Methods.SnapshotFilesystem(
             get_object(pool_object_path),
             {"origin": origin_fs_object_path, "snapshot_name": snapshot_name},
         )
@@ -798,7 +798,7 @@ class Stratis(Plugin):
         device = device_from_mount_point(mount_point)
         if not is_stratis_device(device):
             return None
-        (pool_name, fs_name) = pool_fs_from_device_path(device)
+        pool_name, fs_name = pool_fs_from_device_path(device)
         return path_join(DEV_STRATIS_PREFIX, pool_name, fs_name)
 
     def delete_snapshot(self, name):
@@ -807,7 +807,7 @@ class Stratis(Plugin):
 
         :param name: The name of the snapshot to be removed.
         """
-        (pool_name, fs_name) = name.split("/")
+        pool_name, fs_name = name.split("/")
         fs_name = [fs_name]
 
         try:
@@ -818,7 +818,7 @@ class Stratis(Plugin):
                 f"Failed to communicate with stratisd: {err}"
             ) from err
 
-        (pool_object_path, _) = next(
+        pool_object_path, _ = next(
             pools(props={"Name": pool_name})
             .require_unique_match(True)
             .search(managed_objects)
@@ -887,7 +887,7 @@ class Stratis(Plugin):
         :param timestamp: The snapshot set timestamp.
         :param mount_point: The mount point of the snapshot.
         """
-        (pool_name, fs_name) = old_name.split("/")
+        pool_name, fs_name = old_name.split("/")
         _, origin = pool_fs_from_origin(origin)
         new_name = format_snapshot_name(
             origin, snapset_name, timestamp, encode_mount_point(mount_point)
@@ -907,17 +907,17 @@ class Stratis(Plugin):
                 f"Failed to communicate with stratisd: {err}"
             ) from err
 
-        (pool_object_path, _) = next(
+        pool_object_path, _ = next(
             pools(props={"Name": pool_name})
             .require_unique_match(True)
             .search(managed_objects)
         )
-        (fs_object_path, _) = next(
+        fs_object_path, _ = next(
             filesystems(props={"Name": fs_name, "Pool": pool_object_path})
             .require_unique_match(True)
             .search(managed_objects)
         )
-        ((changed, _), return_code, message) = Filesystem.Methods.SetName(
+        (changed, _), return_code, message = Filesystem.Methods.SetName(
             get_object(fs_object_path), {"name": new_name}
         )
 
@@ -995,7 +995,7 @@ class Stratis(Plugin):
                 f"Failed to communicate with stratisd: {err}"
             ) from err
 
-        (pool_object_path, _) = next(
+        pool_object_path, _ = next(
             pools(props={"Name": pool_name})
             .require_unique_match(True)
             .search(managed_objects)
@@ -1020,7 +1020,7 @@ class Stratis(Plugin):
         the next activation (typically a reboot into the revert boot entry
         for the snapshot set).
         """
-        (pool_name, fs_name) = name.split("/")
+        pool_name, fs_name = name.split("/")
 
         try:
             proxy = get_object(TOP_OBJECT)
@@ -1030,12 +1030,12 @@ class Stratis(Plugin):
                 f"Failed to communicate with stratisd: {err}"
             ) from err
 
-        (pool_object_path, _) = next(
+        pool_object_path, _ = next(
             pools(props={"Name": pool_name})
             .require_unique_match(True)
             .search(managed_objects)
         )
-        (fs_object_path, info) = next(
+        fs_object_path, info = next(
             filesystems(props={"Name": fs_name, "Pool": pool_object_path})
             .require_unique_match(True)
             .search(managed_objects)

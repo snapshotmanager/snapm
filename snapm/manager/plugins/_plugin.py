@@ -501,7 +501,7 @@ def _parse_proc_mounts_line(mount_line):
     Parse a line of ``/proc/mounts`` data and return a tuple
     containing the device and mount point.
     """
-    (device, mount_point, _) = mount_line.split(maxsplit=2)
+    device, mount_point, _ = mount_line.split(maxsplit=2)
     return (device, mount_point)
 
 
@@ -517,7 +517,7 @@ def device_from_mount_point(mount_point):
         mount_point = mount_point.rstrip(path_sep)
     with open(_PROC_MOUNTS, "r", encoding="utf8") as mounts:
         for line in mounts.readlines():
-            (device, mount_path) = _parse_proc_mounts_line(line)
+            device, mount_path = _parse_proc_mounts_line(line)
             if mount_path == mount_point:
                 return device
     raise KeyError(f"Mount point {mount_point} not found")

@@ -743,7 +743,7 @@ class Report:
             return None
 
         try:
-            (f_idx, implicit) = self.__get_field(field_name)
+            f_idx, implicit = self.__get_field(field_name)
             if type_only:
                 if implicit:
                     self.report_types |= self._implicit_fields[f_idx].objtype
@@ -1316,7 +1316,7 @@ class Report:
             for field in row._fields:
                 if field.props.hidden:
                     continue
-                (key, value) = self._output_field_json(field)
+                key, value = self._output_field_json(field)
                 row_vals[key] = value
             rows[f"{self._title}"].append(row_vals)
         self.opts.report_file.write(dumps(rows, indent=4) + "\n")

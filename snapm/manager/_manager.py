@@ -278,12 +278,12 @@ def _parse_source_specs(source_specs, default_size_policy):
     # Parse size policies and normalise mount paths
     for spec in source_specs:
         if ":" in spec:
-            (source, policy) = spec.rsplit(":", maxsplit=1)
+            source, policy = spec.rsplit(":", maxsplit=1)
             if not is_size_policy(policy):
                 source = f"{source}:{policy}"
                 policy = default_size_policy
         else:
-            (source, policy) = (spec, default_size_policy)
+            source, policy = (spec, default_size_policy)
         source = normpath(source)
         if source in sources:
             raise SnapmInvalidIdentifierError(
@@ -324,9 +324,9 @@ def _parse_service_mods(service_mods) -> Tuple[List[str], List[str]]:
             raise SnapmArgumentError("Empty service unit name in service list")
 
         if spec.startswith(_SERVICE_REMOVE_PREFIX):
-            (unit, units) = (spec[len(_SERVICE_REMOVE_PREFIX) :], remove)
+            unit, units = (spec[len(_SERVICE_REMOVE_PREFIX) :], remove)
         else:
-            (unit, units) = (spec, add)
+            unit, units = (spec, add)
 
         if not unit:
             raise SnapmArgumentError(f"Missing service unit name in '{mod}'")
@@ -1704,7 +1704,7 @@ class Manager:
 
         # Validate the service list modifications before carrying out any
         # work: an invalid modification fails the command immediately.
-        (add_services, remove_services) = _parse_service_mods(services or [])
+        add_services, remove_services = _parse_service_mods(services or [])
 
         if autoindex:
             index = self._find_next_index(name)
@@ -1727,9 +1727,7 @@ class Manager:
         )
 
         # Parse size policies and normalise mount paths
-        (sources, size_policies) = _parse_source_specs(
-            source_specs, default_size_policy
-        )
+        sources, size_policies = _parse_source_specs(source_specs, default_size_policy)
 
         # Initialise provider mapping.
         provider_map = self._find_and_verify_plugins(sources, size_policies)
@@ -2019,7 +2017,7 @@ class Manager:
 
         if source_specs:
             # Parse size policies and normalise mount paths
-            (sources, size_policies) = _parse_source_specs(
+            sources, size_policies = _parse_source_specs(
                 source_specs, default_size_policy
             )
         else:
@@ -2208,7 +2206,7 @@ class Manager:
             )
 
         # Parse size policies and normalise mount paths
-        (sources, size_policies) = _parse_source_specs(source_specs, None)
+        sources, size_policies = _parse_source_specs(source_specs, None)
 
         if any(size_policies[source] is not None for source in sources):
             err_sources = ", ".join(

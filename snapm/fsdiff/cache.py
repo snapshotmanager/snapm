@@ -332,7 +332,7 @@ def load_cache(
             uncompress_errors = (lzma.LZMAError,)
 
         try:
-            (load_uuid_a, load_uuid_b, _, timestamp_str, _) = cache_name.split(".")
+            load_uuid_a, load_uuid_b, _, timestamp_str, _ = cache_name.split(".")
         except ValueError:
             _log_debug("Ignoring cache file with malformed name: %s", file_name)
             continue

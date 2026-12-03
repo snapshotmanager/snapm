@@ -918,7 +918,7 @@ def parse_size_with_units(value):
     match = _SIZE_RE.search(value)
     if match is None:
         raise SnapmSizePolicyError(f"Malformed size expression: '{value}'")
-    (size, unit) = (match.group("size"), match.group("units").upper())
+    size, unit = (match.group("size"), match.group("units").upper())
     size_bytes = int(size)
     if unit:
         size_bytes *= _SIZE_SUFFIXES[unit[0]]
@@ -983,7 +983,7 @@ class SizePolicy:
         if "%" not in policy:
             self._size = parse_size_with_units(policy)
             return SizePolicyType.FIXED
-        (percent, policy_type) = policy.rsplit("%", maxsplit=1)
+        percent, policy_type = policy.rsplit("%", maxsplit=1)
         self._percent = float(percent)
         cap_percent = (SizePolicyType.PERCENT_SIZE, SizePolicyType.PERCENT_FREE)
         for ptype in SizePolicyType:

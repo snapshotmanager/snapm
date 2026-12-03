@@ -241,7 +241,7 @@ class TermControl:
 
         # Look up string capabilities.
         for capability in self._STRING_CAPABILITIES:
-            (attr, cap_name) = capability.split(":")
+            attr, cap_name = capability.split(":")
             setattr(self, attr, self._tigetstr(cap_name) or "")
 
         if color != "never":

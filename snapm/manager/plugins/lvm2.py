@@ -593,7 +593,7 @@ class _Lvm2(Plugin):
         lvm_version_info = str.strip(lvm_cmd.stdout.decode("utf8"))
         for line in lvm_version_info.splitlines():
             if LVM_VERSION_STR in line:
-                (_, _, version, _) = line.split()
+                _, _, version, _ = line.split()
                 if "(" in version:
                     version, _ = version.split("(", maxsplit=1)
                 return _version_string_to_tuple(version)
@@ -865,7 +865,7 @@ class _Lvm2(Plugin):
             device = device_from_mount_point(mount_point)
         if not self._is_lvm_device(device):
             return None
-        (vg_name, lv_name) = self.vg_lv_from_device_path(device)
+        vg_name, lv_name = self.vg_lv_from_device_path(device)
         return path_join(DEV_PREFIX, vg_name, lv_name)
 
     def _delete_snapshot(self, name):
@@ -1093,7 +1093,7 @@ class Lvm2Cow(_Lvm2):
                 except ValueError:
                     continue
                 if fields is not None:
-                    (snapset, timestamp, mount_point) = fields
+                    snapset, timestamp, mount_point = fields
                     full_name = f"{vg_name}/{lv_name}"
                     self._log_debug("Found %s snapshot: %s", self.name, full_name)
                     snapshots.append(
@@ -1142,7 +1142,7 @@ class Lvm2Cow(_Lvm2):
         if not self._is_lvm_device(device):
             return False
 
-        (vg_name, lv_name) = self.vg_lv_from_device_path(device)
+        vg_name, lv_name = self.vg_lv_from_device_path(device)
         lvs_dict = self.get_lvs_json_report(f"{vg_name}/{lv_name}")
         lv_report = lvs_dict[LVS_REPORT][0][LVS_LV][0]
         lv_attr = lv_report[LVS_LV_ATTR]
@@ -1419,7 +1419,7 @@ class Lvm2Thin(_Lvm2):
                 if fields is not None:
                     full_name = f"{vg_name}/{lv_name}"
                     self._log_debug("Found %s snapshot: %s", self.name, full_name)
-                    (snapset, timestamp, mount_point) = fields
+                    snapset, timestamp, mount_point = fields
                     snapshots.append(
                         Lvm2ThinSnapshot(
                             full_name,
@@ -1466,7 +1466,7 @@ class Lvm2Thin(_Lvm2):
         if not self._is_lvm_device(device):
             return False
 
-        (vg_name, lv_name) = self.vg_lv_from_device_path(device)
+        vg_name, lv_name = self.vg_lv_from_device_path(device)
         lvs_dict = self.get_lvs_json_report(f"{vg_name}/{lv_name}")
         lv_report = lvs_dict[LVS_REPORT][0][LVS_LV][0]
         lv_attr = lv_report[LVS_LV_ATTR]
