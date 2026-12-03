@@ -132,13 +132,10 @@ class TermControl:
     columns: Optional[int] = None  #: Terminal width
     lines: Optional[int] = None  #: Terminal height
 
-    _STRING_CAPABILITIES: List[str] = (
-        """
-    BOL:cr UP:cuu1 DOWN:cud1 LEFT:cub1 RIGHT:cuf1
+    _STRING_CAPABILITIES: List[str] = """BOL:cr UP:cuu1 DOWN:cud1 LEFT:cub1 RIGHT:cuf1
     CLEAR_SCREEN:clear CLEAR_EOL:el CLEAR_BOL:el1 CLEAR_EOS:ed BOLD:bold
     BLINK:blink DIM:dim REVERSE:rev UNDERLINE:smul NORMAL:sgr0 BELL:bel
     HIDE_CURSOR:civis SHOW_CURSOR:cnorm""".split()
-    )
     _LEGACY_COLORS: List[str] = (
         """BLACK BLUE GREEN CYAN RED MAGENTA YELLOW WHITE""".split()
     )
