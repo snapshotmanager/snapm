@@ -8,6 +8,7 @@
 """
 Terminal control and progress indicator
 """
+
 from typing import ClassVar, Dict, List, Optional, TextIO, Union
 from datetime import datetime, timedelta
 from abc import ABC, abstractmethod

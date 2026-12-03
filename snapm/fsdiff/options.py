@@ -8,6 +8,7 @@
 """
 File system diff options and categories.
 """
+
 from dataclasses import dataclass, field, fields
 from typing import Optional, Tuple, Union
 from argparse import Namespace

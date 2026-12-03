@@ -8,6 +8,7 @@
 """
 File type information support.
 """
+
 from typing import ClassVar, Dict, Optional, Tuple
 from fnmatch import fnmatch
 from pathlib import Path

@@ -15,7 +15,6 @@
 Stratisd error classes.
 """
 
-
 from enum import IntEnum
 
 

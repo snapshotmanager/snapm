@@ -21,6 +21,7 @@ The ``Report`` module is closely based on the ``device-mapper``
 reporting engine and shares many features and behaviours with device
 mapper reports.
 """
+
 import logging
 import sys
 import uuid

@@ -8,6 +8,7 @@
 """
 File system diff tree rendering
 """
+
 from typing import Dict, List, Optional, TYPE_CHECKING
 from collections import defaultdict
 import logging

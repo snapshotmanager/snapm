@@ -8,6 +8,7 @@
 """
 Global definitions for the top-level snapm package.
 """
+
 from typing import Dict, List, Optional, TextIO, Union, TYPE_CHECKING
 from abc import ABC, abstractmethod
 from uuid import UUID, uuid5

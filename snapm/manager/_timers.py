@@ -8,6 +8,7 @@
 """
 Systemd timer integration for Snapshot Manager.
 """
+
 import os
 import logging
 import tempfile

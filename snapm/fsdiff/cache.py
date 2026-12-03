@@ -8,6 +8,7 @@
 """
 File system diff cache
 """
+
 from typing import Dict, Optional, Tuple, TYPE_CHECKING
 from datetime import datetime
 from uuid import UUID, uuid5
@@ -38,7 +39,6 @@ from snapm.progress import ProgressBase, ProgressFactory, TermControl
 
 from .engine import FsDiffResults
 from .options import DiffOptions
-
 
 if TYPE_CHECKING:
     from snapm.manager._mounts import Mount

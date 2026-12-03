@@ -8,6 +8,7 @@
 """
 Mount integration for snapshot manager
 """
+
 from subprocess import run, CalledProcessError, TimeoutExpired
 from typing import Dict, Iterable, List, Optional, Union
 from abc import ABC, abstractmethod

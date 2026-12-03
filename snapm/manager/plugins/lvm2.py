@@ -8,6 +8,7 @@
 """
 LVM2 snapshot manager plugins
 """
+
 from os.path import exists as path_exists, join as path_join, isabs as path_isabs
 from os import stat, major as dev_major, environ
 from subprocess import run, CalledProcessError

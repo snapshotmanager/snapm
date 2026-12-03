@@ -8,6 +8,7 @@
 """
 Manager interface and plugin infrastructure.
 """
+
 from subprocess import run, CalledProcessError
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -76,7 +77,6 @@ from ._signals import suspend_signals
 from ._schedule import Schedule, GcPolicy
 from ._mounts import Mounts
 from ._systemd import UnitStatus, start_unit, stop_unit, unit_status, sort_units
-
 
 if TYPE_CHECKING:
     from snapm.manager.plugins import Plugin

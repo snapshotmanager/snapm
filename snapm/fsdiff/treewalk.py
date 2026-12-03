@@ -8,6 +8,7 @@
 """
 Tree walking support for fsdiff.
 """
+
 from typing import Any, Dict, Optional, Tuple, TYPE_CHECKING
 from hashlib import md5, sha1, sha256, sha512
 from fnmatch import fnmatch

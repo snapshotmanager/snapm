@@ -8,6 +8,7 @@
 """
 Stratis snapshot manager plugin
 """
+
 from os.path import exists as path_exists, join as path_join
 from os import stat
 from subprocess import run, CalledProcessError

@@ -8,6 +8,7 @@
 """
 Helpers for blocking and unblocking signal delivery.
 """
+
 from signal import SIG_BLOCK, SIG_UNBLOCK, SIGINT, SIGTERM, pthread_sigmask
 from functools import wraps
 import logging

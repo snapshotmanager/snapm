@@ -8,6 +8,7 @@
 """
 File system entry change detection and classification.
 """
+
 from typing import Dict, List, Optional
 from enum import Enum
 import logging

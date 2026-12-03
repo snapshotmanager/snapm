@@ -8,6 +8,7 @@
 """
 Snapshot manager plugin helpers.
 """
+
 import os
 from os.path import sep as path_sep, ismount
 from abc import ABC, abstractmethod

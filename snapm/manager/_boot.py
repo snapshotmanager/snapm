@@ -8,6 +8,7 @@
 """
 Boot integration for snapshot manager
 """
+
 from os import uname
 from os.path import exists as path_exists
 from typing import List, Optional, Tuple

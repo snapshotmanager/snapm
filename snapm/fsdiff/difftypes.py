@@ -8,6 +8,7 @@
 """
 File system diff types
 """
+
 from enum import Enum
 
 

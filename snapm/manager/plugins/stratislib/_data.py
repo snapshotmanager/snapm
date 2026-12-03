@@ -14,6 +14,7 @@
 """
 XML interface specifications.
 """
+
 # isort: STDLIB
 import os
 import xml.etree.ElementTree as ET  # nosemgrep

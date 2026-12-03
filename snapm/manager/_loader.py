@@ -8,6 +8,7 @@
 """
 Plugin loader logic for Snapshot Manager.
 """
+
 import inspect
 import importlib
 import logging

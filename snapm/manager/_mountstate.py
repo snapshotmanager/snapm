@@ -39,6 +39,7 @@ A record being written is hidden behind a prefix until it is renamed into
 place. The escaping never produces a name that begins with a dot, so no
 record can be mistaken for one that is half-written.
 """
+
 from typing import Dict, List, Optional
 from dataclasses import dataclass, asdict
 from contextlib import contextmanager

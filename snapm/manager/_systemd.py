@@ -8,6 +8,7 @@
 """
 General systemd unit management for Snapshot Manager.
 """
+
 import time
 import logging
 from enum import Enum

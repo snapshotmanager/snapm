@@ -8,11 +8,11 @@
 """
 Top-level fsdiff interface.
 """
+
 from typing import Optional, TYPE_CHECKING
 import logging
 import pickle
 import lzma
-
 
 try:
     import magic

@@ -14,6 +14,7 @@ and may be used by application programs, or interactively in the
 Python shell by users who do not require all the features present
 in the snapm object API.
 """
+
 from argparse import ArgumentParser, Namespace, REMAINDER
 from typing import Union, List, Optional
 from datetime import datetime

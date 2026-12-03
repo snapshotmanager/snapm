@@ -8,12 +8,12 @@
 """
 Calendar event abstraction for Snapshot Manager
 """
+
 from subprocess import run
 from datetime import datetime, timedelta
 import re
 
 from snapm import SnapmCalloutError
-
 
 _sd_analyze_calendar = ["systemd-analyze", "calendar"]
 

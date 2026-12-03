@@ -8,6 +8,7 @@
 """
 File system diff engine
 """
+
 from typing import Any, ClassVar, Dict, Iterator, List, Optional, Tuple
 from collections import defaultdict
 from datetime import datetime

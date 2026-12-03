@@ -8,6 +8,7 @@
 """
 Content-aware diff support.
 """
+
 from typing import Any, Dict, List, Optional, Tuple, Union
 from abc import ABC, abstractmethod
 from pathlib import Path

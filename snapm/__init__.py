@@ -8,6 +8,7 @@
 """
 Snapm top-level package.
 """
+
 from ._snapm import *  # noqa: F401, F403
 from ._snapm import __all__  # noqa: F401
 

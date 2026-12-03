@@ -14,6 +14,7 @@
 """
 General constants.
 """
+
 # isort: STDLIB
 from enum import Enum
 
