@@ -36,7 +36,6 @@ from snapm import (
     SnapmCalloutError,
     SnapmNoSpaceError,
     SnapmNoProviderError,
-    SnapmExistsError,
     SnapmSnapsetExistsError,
     SnapmScheduleExistsError,
     SnapmBootEntryExistsError,
