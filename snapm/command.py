@@ -121,7 +121,7 @@ def _debug_manager(cmd_args: Namespace):
 
     :param cmd_args: A ``Namespace`` instance resulting from parsing command
                      line arguments. This function assumes that the supplied
-                     object has a ``debug` property.
+                     object has a ``debug`` property.
     :type cmd_args: ``Namespace``.
     :returns: ``True`` if manager subsystem debugging is enabled.
     :rtype: ``bool``
@@ -845,7 +845,7 @@ def create_snapset(
     :param size_policy: The default size policy for this snapshot set.
     :param boot: Create a boot entry for this snapshot set.
     :param revert: Create a revert boot entry for this snapshot set.
-    :param autoindex: Treat `name` as the basename of a recurring snapshot set
+    :param autoindex: Treat ``name`` as the basename of a recurring snapshot set
                       and generate and append an appropriate index value.
     :param services: A list of modifications to the configured service list to
                      apply to this snapshot set. Each element names a service
@@ -2029,7 +2029,7 @@ def _diff_cmd(cmd_args):
 
     if not set(output_formats).issubset(DIFF_FORMATS):
         # Belts and braces: should be unreachable since ArgumentParser validates
-        # that `output_format` is a member of DIFF_FORMATS.
+        # that ``output_format`` is a member of DIFF_FORMATS.
         _log_error("Unknown diff format: %s", ",".join(output_formats))
         return 1
 

@@ -141,7 +141,7 @@ def _get_xfs_quota_options(devpath: str) -> str:
 
     :param devpath: The path to the block device to examine.
     :returns: A comma-separated string list of mount options.
-    :rtype: `str`
+    :rtype: ``str``
     """
     xfs_db_cmd = ["xfs_db", "-r", devpath, "-c", "sb 0", "-c", "print qflags"]
     try:
@@ -244,7 +244,7 @@ def _get_xfs_options(devpath: str) -> str:
 
     :param devpath: The path to the block device to examine.
     :returns: A comma-separated string list of mount options.
-    :rtype: `str`
+    :rtype: ``str``
     """
 
     # Always use "nouuid" when mounting XFS.
@@ -892,9 +892,9 @@ class Mounts:
 
     def __init__(self, manager, mounts_dir: str, state_dir: str, lock_dir: str):
         """
-        Initialise a new `Mounts` object.
+        Initialise a new ``Mounts`` object.
 
-        :param manager: The `Manager` object that this instance belongs to.
+        :param manager: The ``Manager`` object that this instance belongs to.
         :param mounts_dir: The directory under which mounts are managed.
         :param state_dir: The directory holding the mount provenance
                           records (#1025).
@@ -920,7 +920,7 @@ class Mounts:
         Return the mounts for ``snapset``, in discovery order.
 
         :param snapset: The snapshot set to look up.
-        :returns: A list of `Mount` objects, empty if the set is not mounted.
+        :returns: A list of ``Mount`` objects, empty if the set is not mounted.
         """
         return [mount for mount in self._mounts if mount.snapset.name == snapset.name]
 
@@ -936,7 +936,7 @@ class Mounts:
         ``_recorded_mounts()``, which every caller runs first.
 
         :param snapset: The snapshot set to look up.
-        :returns: A `Mount` object, or ``None`` if the set is not mounted.
+        :returns: A ``Mount`` object, or ``None`` if the set is not mounted.
         """
         candidates = self._snapset_mounts(snapset)
         return candidates[0] if candidates else None
@@ -1615,7 +1615,7 @@ class Mounts:
         mount_root: Optional[str] = None,
     ) -> Mount:
         """
-        Mount the snapshot set `snapset` with the mount state lock held.
+        Mount the snapshot set ``snapset`` with the mount state lock held.
 
         :param snapset: The snapshot set to operate on.
         :param mount_root: Optional path to mount the snapshot set at.
@@ -1792,7 +1792,7 @@ class Mounts:
 
     def _locked_umount(self, snapset: SnapshotSet, mount_root: Optional[str] = None):
         """
-        Unmount the snapshot set `snapset` with the mount state lock held.
+        Unmount the snapshot set ``snapset`` with the mount state lock held.
 
         :param snapset: The snapshot set to operate on.
         :param mount_root: Optional mount point selecting the mount to
@@ -1849,8 +1849,8 @@ class Mounts:
 
     def find_mounts(self, selection: Optional[Selection] = None) -> List[Mount]:
         """
-        Return a list of `Mount` objects describing the currently mounted
-        snapshot sets managed by this `Mounts` instance.
+        Return a list of ``Mount`` objects describing the currently mounted
+        snapshot sets managed by this ``Mounts`` instance.
 
         Snapshot sets unmounted outside snapm are dropped before matching,
         and the records are read again and consulted, so that every mount

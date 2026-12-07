@@ -415,7 +415,7 @@ def _fs_name_to_uuid(managed_objects, pool_object_path, fs_name):
 def _find_in_progress_merge(managed_objects, pool_object_path, origin_uuid):
     """
     Return a list containing any in-progres merge for the specified
-    `pool_object_path` and `origin_uuid`, or the empty list if no merge is
+    ``pool_object_path`` and `origin_uuid`, or the empty list if no merge is
     in progress.
     :param managed_objects: DBus managed objects for the service
     :param pool_object_path: The pool DBus object path

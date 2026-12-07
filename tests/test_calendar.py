@@ -25,7 +25,7 @@ _sd_analyze_orig = snapm.manager._calendar._sd_analyze_calendar
 
 def have_faketime():
     """
-    Return `True` if the `faketime` command is available, or `False`
+    Return ``True`` if the ``faketime`` command is available, or ``False``
     otherwise.
     """
     return which("faketime") is not None

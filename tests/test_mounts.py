@@ -457,7 +457,7 @@ class MountsTests(MountsTestsBase):
         """
         mount_path = os.path.join(self.mounts_root_dir, self.snapset.name)
 
-        # Mock `_mount` to fail on the *second* call (the /opt mount)
+        # Mock ``_mount`` to fail on the *second* call (the /opt mount)
         # The first call is the root mount.
         original_mount = mounts._mount
 
@@ -482,7 +482,7 @@ class MountsTests(MountsTestsBase):
         (e.g., /opt is in fstab but missing in the snapshot)
         is skipped with a warning, rather than failing the whole mount.
         """
-        # Mock `isdir` to report that the '/opt' directory does not exist
+        # Mock ``isdir`` to report that the '/opt' directory does not exist
         # inside the snapshot root.
         original_isdir = os.path.isdir
         def mock_isdir(path):

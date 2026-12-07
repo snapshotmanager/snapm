@@ -313,7 +313,7 @@ class LvmLoopBacked(object):
 
     def create_snapshot(self, origin, name):
         """
-        Create a snapshot of volume `origin` in the test VG.
+        Create a snapshot of volume ``origin`` in the test VG.
         """
         if origin in self.volumes:
             return self._create_cow_snapshot(origin, name)
@@ -444,7 +444,7 @@ class StratisLoopBacked(object):
 
     def create_snapshot(self, origin, name):
         """
-        Create a snapshot of volume `origin` in the test pool.
+        Create a snapshot of volume ``origin`` in the test pool.
         """
         if origin in self.volumes:
             return _run(

@@ -587,7 +587,7 @@ class SnapmMountError(SnapmError):
 
     def __init__(self, what: str, where: str, status: int, stderr: str):
         """
-        Initialise a new `SnapmMountError` exception.
+        Initialise a new ``SnapmMountError`` exception.
 
         :param what: The source for the failed mount operation.
         :param where: The intended mount point of the operation.
@@ -606,7 +606,7 @@ class SnapmUmountError(SnapmError):
 
     def __init__(self, where: str, status: int, stderr: str):
         """
-        Initialise a new `SnapmUmountError` exception.
+        Initialise a new ``SnapmUmountError`` exception.
 
         :param where: The mount point for the failed umount operation.
         :param status: The exit status of the umount(8) program.
@@ -1003,7 +1003,7 @@ class SizePolicy:
 
     def __init__(self, source, mount, free_space, fs_used, dev_size, policy):
         """
-        Initialise a new `SizePolicy` object using the supplied parameters.
+        Initialise a new ``SizePolicy`` object using the supplied parameters.
 
         :param source: The source for this SizePolicy: a mount point or block
                        device path.
@@ -1013,7 +1013,7 @@ class SizePolicy:
         :param fs_used: The current file system occupancy in bytes.
         :param dev_size: The origin device size in bytes.
         :param policy: A size policy string.
-        :returns: A `SizePolicy` object configured for the specified size.
+        :returns: A ``SizePolicy`` object configured for the specified size.
         """
         self._source = source
         self._mount = mount
@@ -1076,7 +1076,7 @@ class SnapStatus(Enum):
 
 def unescape_mounts(escaped: str) -> str:
     r"""
-    Unescape octal escapes in values read from /proc/*mounts
+    Unescape octal escapes in values read from ``/proc/*mounts``
 
     The kernel escapes a fixed set of characters when writing mount table
     fields. From ``fs/proc_namespace.c``::

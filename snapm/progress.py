@@ -51,7 +51,7 @@ class TermControl:
 
       Copyright Edward Loper and released under the PSF license.
 
-    `TermControl` defines a set of instance variables whose
+    ``TermControl`` defines a set of instance variables whose
     values are initialized to the control sequence necessary to
     perform a given action.  These can be simply included in normal
     output to the terminal:
@@ -78,7 +78,7 @@ class TermControl:
         ...     print 'This terminal supports clearning the screen.'
 
     Finally, if the width and height of the terminal are known, then
-    they will be stored in the `columns` and `lines` attributes.
+    they will be stored in the ``columns`` and ``lines`` attributes.
     """
 
     # Cursor movement:

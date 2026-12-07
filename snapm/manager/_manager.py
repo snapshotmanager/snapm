@@ -1689,7 +1689,7 @@ class Manager:
         :param default_size_policy: A default size policy to use for the set.
         :param boot: Create a snapshot boot entry for this snapshot set.
         :param revert: Create a revert boot entry for this snapshot set.
-        :param autoindex: Treat `name` as the basename of a recurring snapshot set
+        :param autoindex: Treat ``name`` as the basename of a recurring snapshot set
                           and generate and append an appropriate index value.
         :param services: A list of modifications to the configured service
                          list to apply to this operation. Each element names
@@ -2169,11 +2169,11 @@ class Manager:
     @_with_manager_lock
     def split_snapshot_set(self, name, new_name, source_specs):
         """
-        Split the snapshot set named `name` into two snapshot sets, with
-        `new_name` containing the listed `source_specs` and `name` containing
+        Split the snapshot set named ``name`` into two snapshot sets, with
+        ``new_name`` containing the listed ``source_specs`` and ``name`` containing
         all remaining snapshots.
 
-        If `new_name` is `None` the listed snapshots are removed from `name`
+        If ``new_name`` is ``None`` the listed snapshots are removed from ``name``
         and permanently deleted. This operation cannot be undone. If the
         deletion fails with ``SnapmError`` the error is logged but not raised,
         and the listed snapshots may still exist. Other exceptions propagate
