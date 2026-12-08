@@ -645,9 +645,10 @@ The name of a configured schedule.
 A comma-separated list of subsystem names to enable debugging output
 for, or 'all' to enable all debugging. The available debug classes
 are: manager, command, report, schedule, mounts, fsdiff, plugin,
-plugin-err. The plugin class logs each command run by a plugin and
-its output; plugin-err logs only the commands that fail, with their
-error output.
+plugin-err. For plugins that support command logging (currently the
+LVM2 plugins), the plugin class logs each command that the plugin runs
+and its output, and plugin-err logs only the commands that fail, with
+their error output or exit status.
 .
 .TP 8
 \fB-D | --desc\fP \fImode\fP
