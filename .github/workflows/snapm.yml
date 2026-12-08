@@ -161,7 +161,7 @@ jobs:
       matrix:
         firmware: [bios, uefi]
         storage: [lvm, lvm-thin]
-        base_os: [fedora43, fedora44, centos-stream9, centos-stream10]
+        base_os: [fedora44, fedora45, centos-stream9, centos-stream10]
     steps:
       - uses: actions/checkout@v6
         with:

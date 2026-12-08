@@ -43,6 +43,7 @@ MACHINE = platform.uname().machine
 INSTALL_LOCATIONS = {
     "fedora43": f"{FEDORA_BASE_URL}/43/Everything/{MACHINE}/os/",
     "fedora44": f"{FEDORA_BASE_URL}/44/Everything/{MACHINE}/os/",
+    "fedora45": f"{FEDORA_BASE_URL}/45/Everything/{MACHINE}/os/",
     "centos-stream9": f"{CENTOS_BASE_URL}/9-stream/BaseOS/{MACHINE}/os/",
     "centos-stream10": f"{CENTOS_BASE_URL}/10-stream/BaseOS/{MACHINE}/os/",
 }
