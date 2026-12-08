@@ -9,21 +9,15 @@
 LVM2 snapshot manager plugins
 """
 from os.path import exists as path_exists, join as path_join, isabs as path_isabs
-from os import stat, major as dev_major, environ
+from os import stat, major as dev_major, environ, PathLike
 from subprocess import run, CalledProcessError
 from json import loads, JSONDecodeError
 from math import floor
 from stat import S_ISBLK
 from time import time
-from shlex import join as shlex_join
 from shutil import which
-import logging
 
 from snapm import (
-    SNAPM_DEBUG_LVM2,
-    SNAPM_SUBSYSTEM_LVM2,
-    SNAPM_SUBSYSTEM_LVM2_ERR,
-    get_debug_mask,
     SnapmInvalidIdentifierError,
     SnapmSizePolicyError,
     SnapmCalloutError,
@@ -52,20 +46,10 @@ from snapm.manager.plugins import (
     mount_point_space_used,
     format_snapshot_name,
     encode_mount_point,
+    log_debug_command,
+    log_debug_command_output,
+    log_debug_command_error,
 )
-
-_log = logging.getLogger(__name__)
-
-
-def _log_debug_lvm2(msg, *args, **kwargs):
-    """A wrapper for lvm2 subsystem debug logs."""
-    _log.debug(msg, *args, extra={"subsystem": SNAPM_SUBSYSTEM_LVM2}, **kwargs)
-
-
-def _log_debug_lvm2_err(msg, *args, **kwargs):
-    """A wrapper for lvm2err subsystem debug logs."""
-    _log.debug(msg, *args, extra={"subsystem": SNAPM_SUBSYSTEM_LVM2_ERR}, **kwargs)
-
 
 #: Maximum length for LVM2 LV names
 LVM_MAX_NAME_LEN = 127
@@ -535,10 +519,21 @@ class _Lvm2(Plugin):
         caller's ``env`` value is merged with the dictionary passed to the
         underlying ``run()`` call, potentially overriding the values contained
         in ``self._env``.
+
+        The command must be passed as a sequence of program arguments: the
+        string and path-like forms accepted by ``run()`` are rejected.
+
+        :raises: ``SnapmPluginError`` if the command is a string or path-like
+                 object.
         """
+        cmd_args = popenargs[0]
+        if isinstance(cmd_args, (str, bytes, PathLike)):
+            raise SnapmPluginError(
+                "LVM2 commands must be a sequence of program arguments, "
+                f"not {type(cmd_args).__name__}"
+            )
         kwargs["env"] = self._env | kwargs["env"] if "env" in kwargs else self._env
-        cmd_str = shlex_join(popenargs[0])
-        _log_debug_lvm2("lvm2: %s", cmd_str)
+        log_debug_command(self.name, cmd_args)
         try:
             result = run(
                 *popenargs,
@@ -550,12 +545,10 @@ class _Lvm2(Plugin):
             )
         except CalledProcessError as err:
             err_msg = err.stderr.decode("utf8").strip() if err.stderr else ""
-            _log_debug_lvm2("lvm2: %s failed: %s", cmd_str, err_msg)
-            if not get_debug_mask() & SNAPM_DEBUG_LVM2:
-                _log_debug_lvm2_err("lvm2: %s failed: %s", cmd_str, err_msg)
+            log_debug_command_error(self.name, cmd_args, err_msg)
             raise
         if capture_output and result.stdout:
-            _log_debug_lvm2("lvm2: output: %s", result.stdout.decode("utf8").strip())
+            log_debug_command_output(self.name, result.stdout.decode("utf8").strip())
         return result
 
     def _is_lvm_device(self, device):

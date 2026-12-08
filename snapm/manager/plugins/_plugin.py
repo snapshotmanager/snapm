@@ -11,9 +11,17 @@ Snapshot manager plugin helpers.
 import os
 from os.path import sep as path_sep, ismount
 from abc import ABC, abstractmethod
+from shlex import join as shlex_join
 import logging
 
-from snapm import SNAPM_VALID_NAME_CHARS, SNAPM_SUBSYSTEM_PLUGIN, Snapshot
+from snapm import (
+    SNAPM_VALID_NAME_CHARS,
+    SNAPM_DEBUG_PLUGIN,
+    SNAPM_SUBSYSTEM_PLUGIN,
+    SNAPM_SUBSYSTEM_PLUGIN_ERR,
+    get_debug_mask,
+    Snapshot,
+)
 
 _MOUNT_SEPARATOR = "-"
 _ESCAPED_MOUNT_SEPARATOR = "--"
@@ -66,6 +74,74 @@ _log_error = _log.error
 def _log_debug_plugin(msg, *args, **kwargs):
     """A wrapper for plugin subsystem debug logs."""
     _log.debug(msg, *args, extra={"subsystem": SNAPM_SUBSYSTEM_PLUGIN}, **kwargs)
+
+
+def _log_debug_plugin_err(msg, *args, **kwargs):
+    """A wrapper for plugin-err subsystem debug logs."""
+    _log.debug(msg, *args, extra={"subsystem": SNAPM_SUBSYSTEM_PLUGIN_ERR}, **kwargs)
+
+
+def _format_command(cmd_args):
+    """
+    Format a command and its arguments as a shell-quoted string for logging.
+
+    :param cmd_args: The command and its arguments.
+    :type cmd_args: ``list``
+    :returns: The formatted command line.
+    :rtype: ``str``
+    """
+    return shlex_join(str(arg) for arg in cmd_args)
+
+
+def log_debug_command(name, cmd_args):
+    """
+    Log a command line that a plugin is about to run to the ``plugin``
+    debug subsystem.
+
+    :param name: The plugin name to prefix the message with.
+    :type name: ``str``
+    :param cmd_args: The command and its arguments.
+    :type cmd_args: ``list``
+    """
+    _log_debug_plugin("%s: %s", name, _format_command(cmd_args))
+
+
+def log_debug_command_output(name, output):
+    """
+    Log the output of a command run by a plugin to the ``plugin`` debug
+    subsystem.
+
+    :param name: The plugin name to prefix the message with.
+    :type name: ``str``
+    :param output: The command output.
+    :type output: ``str``
+    """
+    _log_debug_plugin("%s: output: %s", name, output)
+
+
+def log_debug_command_error(name, cmd_args, err_msg):
+    """
+    Log a failed command run by a plugin.
+
+    If the ``plugin`` debug subsystem is enabled the command line has
+    already been logged by ``log_debug_command()``, so only the error is
+    logged there. Otherwise the command line and the error are logged to
+    the ``plugin-err`` subsystem, so that failures can be traced without
+    logging every command.
+
+    :param name: The plugin name to prefix the message with.
+    :type name: ``str``
+    :param cmd_args: The command and its arguments.
+    :type cmd_args: ``list``
+    :param err_msg: The error output from the command.
+    :type err_msg: ``str``
+    """
+    if get_debug_mask() & SNAPM_DEBUG_PLUGIN:
+        _log_debug_plugin("%s: command failed: %s", name, err_msg)
+    else:
+        _log_debug_plugin_err(
+            "%s: %s failed: %s", name, _format_command(cmd_args), err_msg
+        )
 
 
 class PluginLimits:
@@ -565,4 +641,7 @@ __all__ = [
     "device_from_mount_point",
     "mount_point_space_used",
     "format_snapshot_name",
+    "log_debug_command",
+    "log_debug_command_output",
+    "log_debug_command_error",
 ]

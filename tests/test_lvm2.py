@@ -9,13 +9,24 @@ import unittest
 import logging
 import os.path
 import os
+import shlex
+from pathlib import Path
+from subprocess import CalledProcessError
 
 from configparser import ConfigParser
 
 log = logging.getLogger()
 
 import snapm.manager.plugins.lvm2 as lvm2
-from snapm import SnapmCalloutError
+from snapm import (
+    SNAPM_DEBUG_PLUGIN_ERR,
+    SNAPM_SUBSYSTEM_PLUGIN,
+    SNAPM_SUBSYSTEM_PLUGIN_ERR,
+    SnapmCalloutError,
+    SnapmPluginError,
+    get_debug_mask,
+    set_debug_mask,
+)
 
 from tests import have_root
 from ._util import LvmLoopBacked, _VG_NAME, _THIN_POOL_NAME
@@ -200,6 +211,32 @@ class Lvm2TestsSimple(unittest.TestCase):
         snapshots = lvm2thin.discover_snapshots()
         # FIXME: hardcoded value based on test data
         self.assertEqual(len(snapshots), 5)
+
+    def test__run_rejects_non_sequence_command(self):
+        lvm2cow = lvm2.Lvm2Cow(log, ConfigParser())
+        for cmd in ("lvs", b"lvs", Path("/usr/sbin/lvs")):
+            with self.subTest(cmd=cmd):
+                with self.assertRaises(SnapmPluginError):
+                    lvm2cow._run(cmd)
+
+    def test__run_failure_logs_plugin_err(self):
+        lvm2cow = lvm2.Lvm2Cow(log, ConfigParser())
+        self.addCleanup(set_debug_mask, get_debug_mask())
+        set_debug_mask(SNAPM_DEBUG_PLUGIN_ERR)
+        cmd = ["sh", "-c", "echo 'no such vg' >&2; exit 5"]
+        with self.assertLogs("snapm.manager.plugins._plugin", logging.DEBUG) as cm:
+            with self.assertRaises(CalledProcessError):
+                lvm2cow._run(cmd, capture_output=True, check=True)
+        self.assertEqual(
+            [(r.subsystem, r.getMessage()) for r in cm.records],
+            [
+                (SNAPM_SUBSYSTEM_PLUGIN, f"lvm2-cow: {shlex.join(cmd)}"),
+                (
+                    SNAPM_SUBSYSTEM_PLUGIN_ERR,
+                    f"lvm2-cow: {shlex.join(cmd)} failed: no such vg",
+                ),
+            ],
+        )
 
 
 @unittest.skipIf(not have_root(), "requires root privileges")
