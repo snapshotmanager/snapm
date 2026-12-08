@@ -643,12 +643,14 @@ The name of a configured schedule.
 .TP 8
 \fB-d | --debug\fP \fIdebug_flags\fP
 A comma-separated list of subsystem names to enable debugging output
-for, or 'all' to enable all debugging. The available debug classes
-are: manager, command, report, schedule, mounts, fsdiff, plugin,
-plugin-err. For plugins that support command logging (currently the
-LVM2 plugins), the plugin class logs each command that the plugin runs
-and its output, and plugin-err logs only the commands that fail, with
-their error output or exit status.
+for, or 'all' to enable all debugging. Debugging output is only
+displayed at the highest verbosity level, so \fB-vv\fP is also
+required. The available debug classes are: manager, command, report,
+schedule, mounts, fsdiff, plugin, plugin-err. For plugins that support
+command logging (currently the LVM2 plugins), the plugin class logs
+each command that the plugin runs and any output that it captures, and
+plugin-err logs only the commands that fail, with their error output or
+exit status.
 .
 .TP 8
 \fB-D | --desc\fP \fImode\fP
