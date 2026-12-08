@@ -545,6 +545,10 @@ class _Lvm2(Plugin):
             )
         except CalledProcessError as err:
             err_msg = err.stderr.decode("utf8").strip() if err.stderr else ""
+            # stderr is not captured for commands that report progress directly
+            # to the terminal (capture_output=False): log the exit status instead.
+            if not err_msg:
+                err_msg = f"exit status {err.returncode}"
             log_debug_command_error(self.name, cmd_args, err_msg)
             raise
         if capture_output and result.stdout:

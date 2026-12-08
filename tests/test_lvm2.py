@@ -238,6 +238,19 @@ class Lvm2TestsSimple(unittest.TestCase):
             ],
         )
 
+    def test__run_failure_without_capture_logs_exit_status(self):
+        lvm2cow = lvm2.Lvm2Cow(log, ConfigParser())
+        self.addCleanup(set_debug_mask, get_debug_mask())
+        set_debug_mask(SNAPM_DEBUG_PLUGIN_ERR)
+        cmd = ["sh", "-c", "exit 5"]
+        with self.assertLogs("snapm.manager.plugins._plugin", logging.DEBUG) as cm:
+            with self.assertRaises(CalledProcessError):
+                lvm2cow._run(cmd, capture_output=False, check=True)
+        self.assertEqual(
+            cm.records[-1].getMessage(),
+            f"lvm2-cow: {shlex.join(cmd)} failed: exit status 5",
+        )
+
 
 @unittest.skipIf(not have_root(), "requires root privileges")
 class Lvm2Tests(unittest.TestCase):
