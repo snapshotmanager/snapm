@@ -10,7 +10,7 @@ LVM2 snapshot manager plugins
 """
 from os.path import exists as path_exists, join as path_join, isabs as path_isabs
 from os import stat, major as dev_major, environ, PathLike
-from subprocess import run, CalledProcessError
+from subprocess import run, CalledProcessError, PIPE
 from json import loads, JSONDecodeError
 from math import floor
 from stat import S_ISBLK
@@ -545,8 +545,8 @@ class _Lvm2(Plugin):
             )
         except CalledProcessError as err:
             err_msg = err.stderr.decode("utf8").strip() if err.stderr else ""
-            # stderr is not captured for commands that report progress directly
-            # to the terminal (capture_output=False): log the exit status instead.
+            # If the caller did not capture stderr, or the command wrote no
+            # error output, log the exit status instead.
             if not err_msg:
                 err_msg = f"exit status {err.returncode}"
             log_debug_command_error(self.name, cmd_args, err_msg)
@@ -991,12 +991,17 @@ class _Lvm2(Plugin):
             LVCONVERT_MERGE,
             name,
         ]
+        # Leave stdout connected to the terminal so that merge progress is
+        # displayed, but capture stderr so that failures can be reported.
         try:
-            self._run(lvconvert_cmd, capture_output=False, check=True)
+            lvconvert = self._run(lvconvert_cmd, stderr=PIPE, check=True)
         except CalledProcessError as err:
             raise SnapmCalloutError(
                 f"{LVCONVERT_CMD} failed with: {_decode_stderr(err)}"
             ) from err
+        warnings = lvconvert.stderr.decode("utf8").strip()
+        if warnings:
+            self._log_warn("%s: %s", LVCONVERT_CMD, warnings)
 
     def activate_snapshot(self, name):
         """

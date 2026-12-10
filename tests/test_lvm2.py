@@ -11,7 +11,8 @@ import os.path
 import os
 import shlex
 from pathlib import Path
-from subprocess import CalledProcessError
+from subprocess import CalledProcessError, CompletedProcess, PIPE
+from unittest.mock import patch
 
 from configparser import ConfigParser
 
@@ -249,6 +250,37 @@ class Lvm2TestsSimple(unittest.TestCase):
         self.assertEqual(
             cm.records[-1].getMessage(),
             f"lvm2-cow: {shlex.join(cmd)} failed: exit status 5",
+        )
+
+    def test_revert_snapshot_failure_logs_merge_error(self):
+        lvm2cow = lvm2.Lvm2Cow(log, ConfigParser())
+        self.addCleanup(set_debug_mask, get_debug_mask())
+        set_debug_mask(SNAPM_DEBUG_PLUGIN_ERR)
+        cmd = [lvm2.LVCONVERT_CMD, lvm2.LVCONVERT_MERGE, "vg/snap"]
+        err = CalledProcessError(5, cmd, stderr=b"merge failed\n")
+        with patch("snapm.manager.plugins.lvm2.run", side_effect=err) as mock_run:
+            with self.assertLogs("snapm.manager.plugins._plugin", logging.DEBUG) as cm:
+                with self.assertRaisesRegex(SnapmCalloutError, "merge failed"):
+                    lvm2cow.revert_snapshot("vg/snap")
+        # Merge progress goes to the terminal: only stderr is captured.
+        kwargs = mock_run.call_args.kwargs
+        self.assertFalse(kwargs["capture_output"])
+        self.assertEqual(kwargs["stderr"], PIPE)
+        self.assertEqual(
+            cm.records[-1].getMessage(),
+            f"lvm2-cow: {shlex.join(cmd)} failed: merge failed",
+        )
+
+    def test_revert_snapshot_logs_merge_warnings(self):
+        lvm2cow = lvm2.Lvm2Cow(log, ConfigParser())
+        cmd = [lvm2.LVCONVERT_CMD, lvm2.LVCONVERT_MERGE, "vg/snap"]
+        result = CompletedProcess(cmd, 0, stderr=b"WARNING: delaying merge\n")
+        with patch("snapm.manager.plugins.lvm2.run", return_value=result):
+            with self.assertLogs(log, logging.WARNING) as cm:
+                lvm2cow.revert_snapshot("vg/snap")
+        self.assertEqual(
+            cm.records[-1].getMessage(),
+            f"{lvm2.LVCONVERT_CMD}: WARNING: delaying merge",
         )
 
 
