@@ -283,6 +283,72 @@ class Lvm2TestsSimple(unittest.TestCase):
             f"{lvm2.LVCONVERT_CMD}: WARNING: delaying merge",
         )
 
+    def test_revert_snapshot_non_utf8_warning(self):
+        lvm2cow = lvm2.Lvm2Cow(log, ConfigParser())
+        cmd = [lvm2.LVCONVERT_CMD, lvm2.LVCONVERT_MERGE, "vg/snap"]
+        result = CompletedProcess(cmd, 0, stderr=b"Ignoring /dev/\xff\xfe\n")
+        with patch("snapm.manager.plugins.lvm2.run", return_value=result):
+            with self.assertLogs(log, logging.WARNING) as cm:
+                # Must not raise UnicodeDecodeError after a successful merge.
+                lvm2cow.revert_snapshot("vg/snap")
+        self.assertEqual(
+            cm.records[-1].getMessage(),
+            f"{lvm2.LVCONVERT_CMD}: Ignoring /dev/��",
+        )
+
+    def test__stream_text(self):
+        cases = [
+            (None, ""),
+            (b"", ""),
+            ("", ""),
+            (b" bytes\n", "bytes"),
+            (" text\n", "text"),
+            (b"bad \xff\n", "bad �"),
+        ]
+        for stream, expected in cases:
+            with self.subTest(stream=stream):
+                self.assertEqual(lvm2._stream_text(stream), expected)
+
+    def test__run_text_mode(self):
+        lvm2cow = lvm2.Lvm2Cow(log, ConfigParser())
+        self.addCleanup(set_debug_mask, get_debug_mask())
+        set_debug_mask(SNAPM_DEBUG_PLUGIN_ERR)
+        result = lvm2cow._run(
+            ["sh", "-c", "echo ok"], capture_output=True, text=True, check=True
+        )
+        self.assertEqual(result.stdout, "ok\n")
+        cmd = ["sh", "-c", "echo 'no such vg' >&2; exit 5"]
+        with self.assertLogs("snapm.manager.plugins._plugin", logging.DEBUG) as cm:
+            with self.assertRaises(CalledProcessError) as raised:
+                lvm2cow._run(cmd, capture_output=True, text=True, check=True)
+        self.assertEqual(raised.exception.stderr, "no such vg\n")
+        self.assertEqual(
+            cm.records[-1].getMessage(),
+            f"lvm2-cow: {shlex.join(cmd)} failed: no such vg",
+        )
+
+    def test__run_non_utf8_stderr_preserves_error(self):
+        lvm2cow = lvm2.Lvm2Cow(log, ConfigParser())
+        self.addCleanup(set_debug_mask, get_debug_mask())
+        set_debug_mask(SNAPM_DEBUG_PLUGIN_ERR)
+        cmd = ["sh", "-c", r"printf 'bad \377\n' >&2; exit 5"]
+        with self.assertLogs("snapm.manager.plugins._plugin", logging.DEBUG) as cm:
+            with self.assertRaises(CalledProcessError):
+                lvm2cow._run(cmd, capture_output=True, check=True)
+        self.assertEqual(
+            cm.records[-1].getMessage(),
+            f"lvm2-cow: {shlex.join(cmd)} failed: bad �",
+        )
+
+    def test__run_args_keyword(self):
+        lvm2cow = lvm2.Lvm2Cow(log, ConfigParser())
+        result = lvm2cow._run(args=["sh", "-c", "echo ok"], capture_output=True)
+        self.assertEqual(result.stdout, b"ok\n")
+        with self.assertRaises(SnapmPluginError):
+            lvm2cow._run(args="lvs")
+        with self.assertRaises(SnapmPluginError):
+            lvm2cow._run(capture_output=True)
+
 
 @unittest.skipIf(not have_root(), "requires root privileges")
 class Lvm2Tests(unittest.TestCase):
