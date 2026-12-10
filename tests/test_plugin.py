@@ -12,6 +12,7 @@ from configparser import ConfigParser
 
 log = logging.getLogger()
 
+import snapm
 import snapm.manager.plugins as plugins
 
 from tests import MockPlugin, in_rh_ci
@@ -226,3 +227,66 @@ class PluginTests(unittest.TestCase):
         limits = plugins.PluginLimits(cfg)
 
         self.assertEqual(limits.snapshots_per_origin, 0)
+
+
+class PluginCommandLogTests(unittest.TestCase):
+    """Test the plugin command logging helpers"""
+
+    _logger = "snapm.manager.plugins._plugin"
+
+    def setUp(self):
+        log.debug("Preparing %s", self._testMethodName)
+        self.addCleanup(snapm.set_debug_mask, snapm.get_debug_mask())
+
+    def _records(self, func, *args):
+        """
+        Call ``func(*args)`` and return ``(subsystem, message)`` for each
+        record that it logs.
+        """
+        with self.assertLogs(self._logger, logging.DEBUG) as cm:
+            func(*args)
+        return [(r.subsystem, r.getMessage()) for r in cm.records]
+
+    def test_log_debug_command(self):
+        """Commands are logged to plugin, and non-string args are formatted."""
+        records = self._records(
+            plugins.log_debug_command, "test", ["lvs", "--units", "b", 1, "a b"]
+        )
+        self.assertEqual(
+            records, [(snapm.SNAPM_SUBSYSTEM_PLUGIN, "test: lvs --units b 1 'a b'")]
+        )
+
+    def test_log_debug_command_output(self):
+        """Command output is logged to plugin."""
+        records = self._records(plugins.log_debug_command_output, "test", "out")
+        self.assertEqual(records, [(snapm.SNAPM_SUBSYSTEM_PLUGIN, "test: output: out")])
+
+    def test_log_debug_command_error_plugin_err(self):
+        """With only plugin-err enabled, the command and error are logged."""
+        snapm.set_debug_mask(snapm.SNAPM_DEBUG_PLUGIN_ERR)
+        records = self._records(
+            plugins.log_debug_command_error, "test", ["lvs", "vg"], "no such vg"
+        )
+        self.assertEqual(
+            records,
+            [(snapm.SNAPM_SUBSYSTEM_PLUGIN_ERR, "test: lvs vg failed: no such vg")],
+        )
+
+    def test_log_debug_command_error_plugin(self):
+        """
+        With plugin enabled, the error is logged once without repeating the
+        command line, whether or not plugin-err is also enabled.
+        """
+        for mask in (
+            snapm.SNAPM_DEBUG_PLUGIN,
+            snapm.SNAPM_DEBUG_PLUGIN | snapm.SNAPM_DEBUG_PLUGIN_ERR,
+        ):
+            with self.subTest(mask=mask):
+                snapm.set_debug_mask(mask)
+                records = self._records(
+                    plugins.log_debug_command_error, "test", ["lvs"], "no such vg"
+                )
+                self.assertEqual(
+                    records,
+                    [(snapm.SNAPM_SUBSYSTEM_PLUGIN, "test: command failed: no such vg")],
+                )
