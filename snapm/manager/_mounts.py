@@ -201,6 +201,82 @@ def _get_xfs_quota_options(devpath: str) -> str:
     return ",".join(options)
 
 
+def _path_within(path: str, prefix: str) -> bool:
+    """
+    Test whether ``path`` is ``prefix`` or lies beneath it.
+
+    The comparison is made on whole path components, so that a path that
+    merely shares a textual prefix, such as "/run-data" against "/run",
+    is not taken to be beneath it.
+
+    :param path: The path to test.
+    :type path: ``str``
+    :param prefix: The ancestor path to test against.
+    :type prefix: ``str``
+    :returns: ``True`` if ``path`` is ``prefix`` or lies beneath it.
+    :rtype: ``bool``
+    """
+    return path == prefix or path.startswith(prefix.rstrip("/") + "/")
+
+
+def _under_api_bind(mount_point: str, api_binds: Iterable[str]) -> bool:
+    """
+    Test whether ``mount_point`` is one of the API file systems in
+    ``api_binds``, or lies beneath one.
+
+    :param mount_point: The mount point path to test.
+    :type mount_point: ``str``
+    :param api_binds: The API file system paths that were bind mounted.
+    :type api_binds: ``Iterable[str]``
+    :returns: ``True`` if the path is at or beneath an API bind mount.
+    :rtype: ``bool``
+    """
+    return any(_path_within(mount_point, api) for api in api_binds)
+
+
+def _supplied_by_api_bind(
+    mount_point: str, snapset_mounts: Iterable[str], api_binds: Iterable[str]
+) -> bool:
+    """
+    Test whether the mount at ``mount_point`` is already supplied by one of
+    the API file system bind mounts taken from the host.
+
+    A bind mount carries the host's mounts in recursively, so everything
+    beneath it is already there, up to the point where a snapshot set
+    member is mounted over the top of it. A path at or beneath such a
+    member is no longer supplied by the bind: the member occludes it, and
+    whatever belongs there has to be mounted again on top of the member
+    (#1080).
+
+    Only a member that is itself beneath an API bind can occlude one. The
+    root member is mounted before the binds are made, so it lies beneath
+    them rather than over them, and must not be read as covering the whole
+    tree.
+
+    ``api_binds`` is the set of binds that were made, not the set that was
+    wanted: a bind that was passed over, because the host path is not a
+    mount point or the snapshot root has no directory to mount it on,
+    supplies nothing, and what belongs beneath it has to be mounted here.
+
+    :param mount_point: The mount point path to test.
+    :type mount_point: ``str``
+    :param snapset_mounts: The mount points of the snapshot set members.
+    :type snapset_mounts: ``Iterable[str]``
+    :param api_binds: The API file system paths that were bind mounted.
+    :type api_binds: ``Iterable[str]``
+    :returns: ``True`` if an API bind mount already supplies the path.
+    :rtype: ``bool``
+    """
+    if not _under_api_bind(mount_point, api_binds):
+        return False
+    # A member covers itself, so this also declines to skip a member.
+    return not any(
+        _path_within(mount_point, mp)
+        for mp in snapset_mounts
+        if _under_api_bind(mp, api_binds)
+    )
+
+
 def managed_option(snapset_uuid: str) -> str:
     """
     Return the mount option marking a mount as made by snapm for the
@@ -681,13 +757,22 @@ class Mount(MountBase):
                 self.snapset.mount_points, submounts, name_map=name_map
             )
 
-    def _bind_api_filesystems(self, options: str):
+    def _bind_api_filesystems(self, options: str) -> List[str]:
         """
         Recursively bind mount the host's API file systems into this mount.
 
+        Not every API file system is necessarily mounted: one that the host
+        does not have mounted, or that the snapshot root has no directory
+        to receive, is passed over. The caller decides what the mount tree
+        already holds from what was mounted here, so the paths that were
+        bound are returned rather than assumed (#1080).
+
         :param options: Mount options to apply to each bind mount.
         :type options: ``str``
+        :returns: The API file system paths that were bind mounted.
+        :rtype: ``List[str]``
         """
+        bound = []
         for what in _BIND_MOUNTS:
             if not os.path.exists(what) or not os.path.ismount(what):
                 continue
@@ -700,6 +785,8 @@ class Mount(MountBase):
                 )
                 continue
             _mount(what, where, options=options, rbind=True, rprivate=True)
+            bound.append(what)
+        return bound
 
     def _rollback_mount(self, err: Exception):
         """
@@ -757,12 +844,32 @@ class Mount(MountBase):
                 unbindable=True,
             )
 
-            # 2. Build an auxiliary mount list from the SnapshotSet/FsTabReader.
+            # 2. Recursively bind mount API file systems from the host. This
+            #    must happen straight after mounting '/', so that any auxiliary
+            #    mount points beneath an API bind mount are not shadowed.
+            api_binds = self._bind_api_filesystems(managed)
+
+            # 3. Build an auxiliary mount list from the SnapshotSet/FsTabReader.
             mount_list = build_snapset_mount_list(self.snapset, fstab)
 
-            # 3. Mount the discovered auxiliary mount points.
+            # 4. Mount the discovered auxiliary mount points, skipping the
+            #    ones an API bind mount already supplies. A bind carries the
+            #    host's mounts in recursively, including the ones an
+            #    administrator overrode (/dev/hugepages, /dev/mqueue,
+            #    /dev/shm), so an fstab entry nested in one is already
+            #    there. That stops where a snapshot set member is mounted
+            #    over the bind: the member and anything beneath it have to
+            #    be mounted here (#1080).
+            snapset_mounts = set(self.snapset.mount_points)
             for mount_spec in mount_list:
                 what, where, fstype, options = mount_spec
+                if _supplied_by_api_bind(where, snapset_mounts, api_binds):
+                    _log_debug_mounts(
+                        "Mount point %s is provided by an API file system "
+                        "bind mount, skipping mount",
+                        where,
+                    )
+                    continue
                 where = os.path.join(self.root, where.lstrip("/"))
                 if not os.path.isdir(where):
                     _log_warn(
@@ -774,9 +881,6 @@ class Mount(MountBase):
                 _mount(
                     what, where, fstype=fstype, options=_merge_options(options, managed)
                 )
-
-            # 4. Recursively bind mount API file systems from the host.
-            self._bind_api_filesystems(managed)
 
         except (ValueError, SnapmError, StopIteration) as err:
             self._rollback_mount(err)
