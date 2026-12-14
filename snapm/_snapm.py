@@ -9,7 +9,7 @@
 Global definitions for the top-level snapm package.
 """
 
-from typing import Dict, List, Optional, TextIO, Union, TYPE_CHECKING
+from typing import Dict, List, Optional, TextIO, Tuple, Union, TYPE_CHECKING
 from abc import ABC, abstractmethod
 from uuid import UUID, uuid5
 from datetime import datetime
@@ -2994,11 +2994,72 @@ def find_snapset_root(snapset, fstab: FsTabReader, origin: bool = False):
     raise SnapmNotFoundError(f"Could not find root device for snapset {snapset.name}")
 
 
+def _snapshot_fstype(snapshot: Snapshot):
+    """
+    Return the file system type of the snapshot volume for ``snapshot``.
+
+    Used for a snapshot set member with no /etc/fstab entry to take a type
+    from. The type is probed from the snapshot volume itself, and is
+    reported as "auto" when it cannot be: a member whose volume is
+    inactive, or that holds a file system blkid does not recognise, is
+    still better described by a mount that works out its own type than by
+    no mount at all.
+
+    :param snapshot: The ``Snapshot`` to probe.
+    :type snapshot: Snapshot
+    :returns: The file system type of the snapshot volume, or "auto".
+    :rtype: str
+    """
+    try:
+        # An unrecognised file system reads back as the empty string.
+        fstype = get_device_fstype(snapshot.devpath)
+    except (SnapmError, ValueError, OSError) as err:
+        _log_warn(
+            "Could not determine file system type of %s for mount point %s: %s",
+            snapshot.devpath,
+            snapshot.mount_point,
+            err,
+        )
+        fstype = ""
+    return fstype or "auto"
+
+
+def _insert_mount(
+    mounts: List[Tuple[str, str, str, str]], mount: Tuple[str, str, str, str]
+):
+    """
+    Insert ``mount`` into the mount list ``mounts``, keeping each mount
+    point ahead of the mount points nested beneath it.
+
+    The entries taken from /etc/fstab are kept in the order the file gives
+    them, which already mounts a parent before its children: an entry with
+    no fstab line of its own has to be placed rather than appended, or a
+    mount point that other entries nest within would be mounted over the
+    top of them.
+
+    :param mounts: The mount list to insert into, modified in place.
+    :type mounts: List[Tuple[str, str, str, str]]
+    :param mount: The ``(what, where, fstype, options)`` tuple to insert.
+    :type mount: Tuple[str, str, str, str]
+    """
+    prefix = mount[1].rstrip("/") + "/"
+    for index, entry in enumerate(mounts):
+        if entry[1].startswith(prefix):
+            mounts.insert(index, mount)
+            return
+    mounts.append(mount)
+
+
 def build_snapset_mount_list(snapset: SnapshotSet, fstab: FsTabReader):
     """
     Build a list of command line mount unit definitions for the snapshot set
     ``snapset``. Mount points that are not part of the snapset are substituted
     from /etc/fstab.
+
+    Nothing requires a snapshot set member to be listed in /etc/fstab: a
+    member with a mount point that the file does not mention is included
+    with the file system type probed from the snapshot volume and default
+    mount options, so that mounting the set mounts all of it (#1078).
 
     :param snapset: The snapshot set to build a mount list for.
     :type snapset: SnapshotSet
@@ -3021,6 +3082,28 @@ def build_snapset_mount_list(snapset: SnapshotSet, fstab: FsTabReader):
             mounts.append((snapshot.devpath, where, fstype, options))
         else:
             mounts.append((what, where, fstype, options))
+
+    # Add the members the fstab did not account for. The root file system is
+    # not one of them: it is mounted by find_snapset_root(), from the set
+    # when the set includes it. Sorting puts a nested mount point after the
+    # mount point it nests within, so that each is placed into a list that
+    # already holds its parent.
+    listed = {where for _, where, _, _ in mounts}
+    for mount_point in sorted(set(snapset_mounts) - listed):
+        if mount_point == "/":
+            continue
+        snapshot = snapset.snapshot_by_mount_point(mount_point)
+        _log_debug(
+            "Mount point %s of snapshot set %s has no %s entry: mounting %s",
+            mount_point,
+            snapset.name,
+            fstab.path,
+            snapshot.devpath,
+        )
+        _insert_mount(
+            mounts,
+            (snapshot.devpath, mount_point, _snapshot_fstype(snapshot), "defaults"),
+        )
     return mounts
 
 

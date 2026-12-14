@@ -287,6 +287,21 @@ def _mount(
 
     if not rbind and not fstype:
         fstype = get_device_fstype(what)
+    elif not rbind and fstype == "auto":
+        # "auto" is not a file system type: it is a request that one be
+        # worked out. Work it out here rather than leaving it to the
+        # kernel, so that an XFS file system gets the nouuid and quota options
+        # it has to be mounted with whether or not its type was named (#1078).
+        # Unlike an unspecified type this is only an improvement on what
+        # was asked for: leave the request as it stands if the source
+        # cannot be probed, since mount(8) handles types this cannot, such
+        # as a network file system with no block device to probe.
+        try:
+            fstype = get_device_fstype(what)
+        except (SnapmError, ValueError, OSError) as err:
+            _log_debug_mounts(
+                "Could not determine file system type of %s: %s", what, err
+            )
 
     if fstype and fstype == "xfs":
         options = ",".join(filter(None, [options, _get_xfs_options(what)]))

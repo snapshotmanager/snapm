@@ -153,6 +153,45 @@ class MountsTestsSimple(unittest.TestCase):
             mounts._get_xfs_quota_options(dev)
 
 
+class MountAutoFsTypeTests(unittest.TestCase):
+    """
+    Tests for the handling of the "auto" file system type by ``_mount()``.
+    """
+
+    @unittest.mock.patch("snapm.manager._mounts._run_mount")
+    @unittest.mock.patch("snapm.manager._mounts.get_device_fstype")
+    def test_auto_fstype_is_probed(self, mock_fstype, mock_run_mount):
+        """
+        Tests that an "auto" file system type is replaced by the probed
+        type, so that an XFS file system is mounted with quota options.
+        """
+        mock_fstype.return_value = "xfs"
+        with unittest.mock.patch(
+            "snapm.manager._mounts._get_xfs_quota_options", return_value="uquota"
+        ):
+            mounts._mount("/dev/test", "/mnt/test", fstype="auto")
+
+        mock_fstype.assert_called_once_with("/dev/test")
+        mount_cmd = mock_run_mount.call_args.args[0]
+        self.assertIn("--type", mount_cmd)
+        self.assertEqual(mount_cmd[mount_cmd.index("--type") + 1], "xfs")
+        self.assertIn("nouuid,uquota", mount_cmd[mount_cmd.index("--options") + 1])
+
+    @unittest.mock.patch("snapm.manager._mounts._run_mount")
+    @unittest.mock.patch("snapm.manager._mounts.get_device_fstype")
+    def test_auto_fstype_is_kept_when_probe_fails(self, mock_fstype, mock_run_mount):
+        """
+        Tests that an "auto" file system type is left for mount(8) to work
+        out when the source cannot be probed.
+        """
+        mock_fstype.side_effect = snapm.SnapmPathError("not a block device")
+
+        mounts._mount("nfs.example.com:/export", "/mnt/test", fstype="auto")
+
+        mount_cmd = mock_run_mount.call_args.args[0]
+        self.assertEqual(mount_cmd[mount_cmd.index("--type") + 1], "auto")
+
+
 @unittest.skipIf(not have_root(), "requires root privileges")
 @unittest.skipIf(not is_redhat(), "requires Fedora-like OS")
 class MountsTestsBase(unittest.TestCase):
@@ -168,6 +207,10 @@ class MountsTestsBase(unittest.TestCase):
     snapset_name = "mntset0"
     snapset_time = 1707923088
 
+    # The subset of mount_volumes to write to the fake /etc/fstab, or None
+    # to write all of them.
+    fstab_volumes = None
+
     # Need executables in /?
     need_exec = False
 
@@ -175,12 +218,15 @@ class MountsTestsBase(unittest.TestCase):
         """
         Set up a fake /etc/fstab to be used for the duration of the test run.
         """
+        fstab_volumes = (
+            self.mount_volumes if self.fstab_volumes is None else self.fstab_volumes
+        )
         self._tmp_fstab = tempfile.NamedTemporaryFile(
             prefix="fstab_", delete=False, mode="w", encoding="utf8"
         ).name
         with open(self._tmp_fstab, "w", encoding="utf8") as file:
             file.write("# Test fstab\n")
-            for origin, mp in self.mount_volumes:
+            for origin, mp in fstab_volumes:
                 file.write(f"/dev/{_VG_NAME}/{origin}\t{mp}\text4\tdefaults 0 0\n")
         run(["mount", "--bind", self._tmp_fstab, ETC_FSTAB], check=True)
 
@@ -950,6 +996,64 @@ class MountsTests(MountsTestsBase):
         self.assertIsInstance(sm, mounts.SysMount)
         self.assertEqual(sm.root, "/")
         self.assertEqual(sm.snapset, None)
+
+
+@unittest.skipIf(not have_root(), "requires root privileges")
+@unittest.skipIf(not is_redhat(), "requires Fedora-like OS")
+class MountsNonFsTabMemberTests(MountsTestsBase):
+    """
+    Mount tests for a snapshot set member that /etc/fstab does not list
+    (#1078).
+    """
+    # '/opt' is a member of the snapshot set, but the fstab only lists '/'.
+    fstab_volumes = (("root", "/"),)
+
+    def test_mount_includes_member_absent_from_fstab(self):
+        """
+        Tests that a snapshot set member with no fstab entry is mounted,
+        rather than passed over, leaving the set reported as unmounted.
+        """
+        mount_obj = self.mounts.mount(self.snapset)
+
+        opt_path = os.path.join(mount_obj.root, "opt")
+        self.assertTrue(os.path.ismount(opt_path))
+
+        # The mounted device is the snapshot of /opt, not its origin.
+        opt_snapshot = self.snapset.snapshot_by_mount_point("/opt")
+        entry = snapm.MountInfoReader().lookup_mount_point(opt_path)
+        self.assertIsNotNone(entry)
+        self.assertEqual(entry.devno, os.stat(opt_snapshot.devpath).st_rdev)
+
+        # The set now reads as mounted, so destructive operations are
+        # refused for as long as the mount tree is up.
+        self.assertTrue(self.snapset.snapshot_mounted)
+        with self.assertRaises(snapm.SnapmBusyError):
+            self.manager.delete_snapshot_set(name=self.snapset_name)
+
+        self.mounts.umount(self.snapset)
+        self.assertFalse(os.path.ismount(opt_path))
+
+    def test_discovery_reports_no_missing_submounts(self):
+        """
+        Tests that a set with a member absent from the fstab is discovered
+        without the missing submount warning.
+        """
+        _ = self.mounts.mount(self.snapset)
+
+        with self.assertLogs(mounts._log, level="WARNING") as cm:
+            # assertLogs() fails a block that logs nothing, so make sure
+            # there is always a record for it to collect.
+            mounts._log.warning("Checking for missing submounts")
+            new_mounts = mounts.Mounts(
+                self.manager,
+                self.mounts_root_dir,
+                self.mount_state_dir,
+                self.mount_lock_dir,
+            )
+            log_output = "\n".join(cm.output)
+            self.assertNotIn("Missing snapshot set submounts", log_output)
+
+        self.assertEqual(len(new_mounts._mounts), 1)
 
 
 @unittest.skipIf(not have_root(), "requires root privileges")

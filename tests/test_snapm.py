@@ -860,6 +860,147 @@ class UtabReaderTests(unittest.TestCase):
             self.assertEqual(repr(utab), f"UtabReader(path='{utab.path}')")
 
 
+class _FakeSnapshot:
+    """A minimal stand-in for a ``Snapshot`` with a mount point."""
+
+    def __init__(self, mount_point, devpath):
+        self.mount_point = mount_point
+        self.devpath = devpath
+
+
+class _FakeSnapshotSet:
+    """A minimal stand-in for a ``SnapshotSet`` with mounted members."""
+
+    def __init__(self, name, members):
+        self.name = name
+        self.snapshots = [_FakeSnapshot(mp, devpath) for mp, devpath in members]
+
+    @property
+    def mount_points(self):
+        """The list of mount points in this snapshot set."""
+        return [s.mount_point for s in self.snapshots if s.mount_point]
+
+    def snapshot_by_mount_point(self, mount_point):
+        """Return the snapshot corresponding to ``mount_point``."""
+        for snapshot in self.snapshots:
+            if snapshot.mount_point == mount_point:
+                return snapshot
+        raise snapm.SnapmNotFoundError(f"No snapshot for {mount_point}")
+
+
+class BuildSnapsetMountListTests(unittest.TestCase):
+    """Tests for build_snapset_mount_list()."""
+
+    @contextmanager
+    def _fstab(self, lines):
+        """Yield an ``FsTabReader`` for an fstab containing ``lines``."""
+        with tempfile.NamedTemporaryFile(
+            prefix="fstab_", mode="w", encoding="utf8"
+        ) as tmp:
+            tmp.write("# Test fstab\n")
+            for line in lines:
+                tmp.write(f"{line}\n")
+            tmp.flush()
+            yield snapm.FsTabReader(tmp.name)
+
+    def test_fstab_member_uses_fstab_type_and_options(self):
+        """A member listed in the fstab is mounted with the fstab values."""
+        snapset = _FakeSnapshotSet("set0", [("/opt", "/dev/vg/opt-snap")])
+        with self._fstab(
+            [
+                "/dev/vg/root / xfs defaults 0 0",
+                "/dev/vg/opt /opt ext4 noatime 0 0",
+            ]
+        ) as fstab:
+            mount_list = snapm.build_snapset_mount_list(snapset, fstab)
+        self.assertEqual(
+            mount_list, [("/dev/vg/opt-snap", "/opt", "ext4", "noatime")]
+        )
+
+    @patch("snapm._snapm.get_device_fstype", return_value="ext4")
+    def test_non_fstab_member_is_mounted(self, _mock_fstype):
+        """A member with no fstab entry is still mounted (#1078)."""
+        snapset = _FakeSnapshotSet("set0", [("/mnt/test", "/dev/vg/test-snap")])
+        with self._fstab(["/dev/vg/root / xfs defaults 0 0"]) as fstab:
+            mount_list = snapm.build_snapset_mount_list(snapset, fstab)
+        self.assertEqual(
+            mount_list, [("/dev/vg/test-snap", "/mnt/test", "ext4", "defaults")]
+        )
+
+    @patch("snapm._snapm.get_device_fstype", return_value="ext4")
+    def test_non_fstab_member_ordered_before_nested_mounts(self, _mock_fstype):
+        """A member with no fstab entry is mounted before what nests in it."""
+        snapset = _FakeSnapshotSet("set0", [("/var", "/dev/vg/var-snap")])
+        with self._fstab(
+            [
+                "/dev/vg/root / xfs defaults 0 0",
+                "/dev/vg/home /home ext4 defaults 0 0",
+                "/dev/vg/log /var/log ext4 defaults 0 0",
+            ]
+        ) as fstab:
+            mount_list = snapm.build_snapset_mount_list(snapset, fstab)
+        self.assertEqual(
+            [mount[1] for mount in mount_list], ["/home", "/var", "/var/log"]
+        )
+
+    @patch("snapm._snapm.get_device_fstype", return_value="ext4")
+    def test_nested_non_fstab_members_are_ordered(self, _mock_fstype):
+        """Members with no fstab entry are ordered against each other."""
+        snapset = _FakeSnapshotSet(
+            "set0",
+            [
+                ("/var/lib/db", "/dev/vg/db-snap"),
+                ("/var", "/dev/vg/var-snap"),
+            ],
+        )
+        with self._fstab(["/dev/vg/root / xfs defaults 0 0"]) as fstab:
+            mount_list = snapm.build_snapset_mount_list(snapset, fstab)
+        self.assertEqual([mount[1] for mount in mount_list], ["/var", "/var/lib/db"])
+
+    @patch(
+        "snapm._snapm.get_device_fstype",
+        side_effect=snapm.SnapmNotFoundError("no device"),
+    )
+    def test_non_fstab_member_unprobeable_type_is_auto(self, _mock_fstype):
+        """A member whose type cannot be probed is mounted with "auto"."""
+        snapset = _FakeSnapshotSet("set0", [("/mnt/test", "/dev/vg/test-snap")])
+        with self._fstab(["/dev/vg/root / xfs defaults 0 0"]) as fstab:
+            mount_list = snapm.build_snapset_mount_list(snapset, fstab)
+        self.assertEqual(
+            mount_list, [("/dev/vg/test-snap", "/mnt/test", "auto", "defaults")]
+        )
+
+    @patch("snapm._snapm.get_device_fstype", return_value="")
+    def test_non_fstab_member_unrecognised_type_is_auto(self, _mock_fstype):
+        """A member with an unrecognised type is mounted with "auto"."""
+        snapset = _FakeSnapshotSet("set0", [("/mnt/test", "/dev/vg/test-snap")])
+        with self._fstab(["/dev/vg/root / xfs defaults 0 0"]) as fstab:
+            mount_list = snapm.build_snapset_mount_list(snapset, fstab)
+        self.assertEqual(
+            mount_list, [("/dev/vg/test-snap", "/mnt/test", "auto", "defaults")]
+        )
+
+    def test_non_fstab_root_member_is_excluded(self):
+        """A root member with no fstab entry is not added to the mount list."""
+        snapset = _FakeSnapshotSet("set0", [("/", "/dev/vg/root-snap")])
+        with self._fstab(["/dev/vg/boot /boot ext4 defaults 0 0"]) as fstab:
+            mount_list = snapm.build_snapset_mount_list(snapset, fstab)
+        self.assertEqual(mount_list, [("/dev/vg/boot", "/boot", "ext4", "defaults")])
+
+    def test_swap_and_root_entries_are_excluded(self):
+        """Root and swap fstab entries are not added to the mount list."""
+        snapset = _FakeSnapshotSet("set0", [])
+        with self._fstab(
+            [
+                "/dev/vg/root / xfs defaults 0 0",
+                "/dev/vg/swap none swap defaults 0 0",
+                "/dev/vg/boot /boot ext4 defaults 0 0",
+            ]
+        ) as fstab:
+            mount_list = snapm.build_snapset_mount_list(snapset, fstab)
+        self.assertEqual(mount_list, [("/dev/vg/boot", "/boot", "ext4", "defaults")])
+
+
 @unittest.skipIf(not have_root(), "requires root privileges")
 class SnapmTests(unittest.TestCase):
     """Test snapm module with devices"""
