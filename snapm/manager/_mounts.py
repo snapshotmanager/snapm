@@ -41,6 +41,7 @@ from snapm import (
     resolve_device_spec,
     find_snapset_root,
     build_snapset_mount_list,
+    normalize_mount_point,
 )
 
 from ._mountstate import (
@@ -860,7 +861,11 @@ class Mount(MountBase):
             #    there. That stops where a snapshot set member is mounted
             #    over the bind: the member and anything beneath it have to
             #    be mounted here (#1080).
-            snapset_mounts = set(self.snapset.mount_points)
+            # The mount list carries normalised mount points, so compare
+            # the members in the same form (#1081).
+            snapset_mounts = {
+                normalize_mount_point(mp) for mp in self.snapset.mount_points
+            }
             for mount_spec in mount_list:
                 what, where, fstype, options = mount_spec
                 if _supplied_by_api_bind(where, snapset_mounts, api_binds):

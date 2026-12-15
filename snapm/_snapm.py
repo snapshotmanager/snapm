@@ -2994,6 +2994,48 @@ def find_snapset_root(snapset, fstab: FsTabReader, origin: bool = False):
     raise SnapmNotFoundError(f"Could not find root device for snapset {snapset.name}")
 
 
+def normalize_mount_point(mount_point: str) -> str:
+    """
+    Return ``mount_point`` in the canonical form used to compare mount
+    points with one another.
+
+    A mount point written with a trailing slash, with a redundant "." or
+    with repeated slashes names the same directory as its canonical form,
+    and /etc/fstab accepts all of them: comparing the forms as written
+    makes two names for one directory look like two mount points (#1081).
+
+    Only the components that path resolution discards whatever they follow
+    are removed, so the result names the same directory as the original on
+    any file system. A ".." component is not one of them, and a path
+    holding one is returned exactly as written: ".." is applied to what
+    the preceding component resolves to, so collapsing it lexically
+    renames the path when a symbolic link precedes it. With "/srv/link"
+    pointing at "../mnt/tree", "/srv/link/../data" is "/mnt/data", and
+    rewriting it to "/srv/data" would mount at a different directory
+    wherever both exist. Such a path is left for mount(8) to resolve, and
+    is matched against a member only when the member names it the same
+    way.
+
+    A relative path is returned unchanged: /etc/fstab mount points are
+    absolute, and "none" is what a swap entry carries.
+
+    :param mount_point: The mount point path to normalise.
+    :type mount_point: ``str``
+    :returns: The normalised mount point path.
+    :rtype: ``str``
+    """
+    if not mount_point.startswith(os.sep):
+        return mount_point
+    components = mount_point.split(os.sep)
+    if ".." in components:
+        return mount_point
+    # Dropping the empty components collapses repeated slashes, including
+    # a leading "//". POSIX reserves that for implementation defined
+    # behaviour, but Linux gives it no special meaning, and nothing here
+    # treats "//opt" as a mount point distinct from "/opt".
+    return os.sep + os.sep.join(c for c in components if c and c != ".")
+
+
 def _snapshot_fstype(snapshot: Snapshot):
     """
     Return the file system type of the snapshot volume for ``snapshot``.
@@ -3071,15 +3113,24 @@ def build_snapset_mount_list(snapset: SnapshotSet, fstab: FsTabReader):
     :rtype: List[Tuple[str, str, str, str]]
     """
     mounts = []
-    snapset_mounts = snapset.mount_points
+
+    # Match the fstab against the members on normalised paths. A mount
+    # point written with a trailing slash names the same directory but does
+    # not compare equal, and an entry that fails to match its member keeps
+    # the origin device and is mounted over the snapshot that is added for
+    # the member it was not recognised as (#1081).
+    members = {
+        normalize_mount_point(mp): snapset.snapshot_by_mount_point(mp)
+        for mp in snapset.mount_points
+    }
 
     for entry in fstab:
         what, where, fstype, options, _, _ = entry
+        where = normalize_mount_point(where)
         if where == "/" or fstype == "swap":
             continue
-        if where in snapset_mounts:
-            snapshot = snapset.snapshot_by_mount_point(where)
-            mounts.append((snapshot.devpath, where, fstype, options))
+        if where in members:
+            mounts.append((members[where].devpath, where, fstype, options))
         else:
             mounts.append((what, where, fstype, options))
 
@@ -3089,10 +3140,10 @@ def build_snapset_mount_list(snapset: SnapshotSet, fstab: FsTabReader):
     # mount point it nests within, so that each is placed into a list that
     # already holds its parent.
     listed = {where for _, where, _, _ in mounts}
-    for mount_point in sorted(set(snapset_mounts) - listed):
+    for mount_point in sorted(set(members) - listed):
         if mount_point == "/":
             continue
-        snapshot = snapset.snapshot_by_mount_point(mount_point)
+        snapshot = members[mount_point]
         _log_debug(
             "Mount point %s of snapshot set %s has no %s entry: mounting %s",
             mount_point,
@@ -3286,4 +3337,5 @@ __all__ = [
     "resolve_device_spec",
     "find_snapset_root",
     "build_snapset_mount_list",
+    "normalize_mount_point",
 ]

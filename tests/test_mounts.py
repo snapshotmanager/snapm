@@ -1201,6 +1201,49 @@ class MountsNonFsTabMemberTests(MountsTestsBase):
 
 @unittest.skipIf(not have_root(), "requires root privileges")
 @unittest.skipIf(not is_redhat(), "requires Fedora-like OS")
+class MountsFsTabTrailingSlashTests(MountsTestsBase):
+    """
+    Mount tests for an /etc/fstab mount point written with a trailing
+    slash (#1081).
+    """
+    # The fstab names '/opt/', which is the member mount point '/opt'.
+    fstab_volumes = (
+        ("root", "/"),
+        ("opt", "/opt/"),
+    )
+
+    def test_member_is_not_mounted_over_by_its_origin(self):
+        """
+        Tests that an fstab entry naming a member's mount point with a
+        trailing slash is recognised as the member, rather than keeping the
+        origin device and being mounted over the snapshot.
+        """
+        mount_obj = self.mounts.mount(self.snapset)
+
+        opt_path = os.path.join(mount_obj.root, "opt")
+        self.assertTrue(os.path.ismount(opt_path))
+
+        # The snapshot is what is mounted, not the origin.
+        opt_snapshot = self.snapset.snapshot_by_mount_point("/opt")
+        entry = snapm.MountInfoReader().lookup_mount_point(opt_path)
+        self.assertIsNotNone(entry)
+        self.assertEqual(entry.devno, os.stat(opt_snapshot.devpath).st_rdev)
+        self.assertNotEqual(
+            entry.devno, os.stat(f"/dev/{_VG_NAME}/opt").st_rdev
+        )
+
+        # One mount only: the origin is not stacked over the snapshot.
+        pmr = mounts.ProcMountsReader()
+        opt_mounts = [
+            mnt for mnt in pmr.submounts(mount_obj.root) if mnt.where == opt_path
+        ]
+        self.assertEqual(len(opt_mounts), 1, f"stacked mounts at {opt_path}")
+
+        self.mounts.umount(self.snapset)
+
+
+@unittest.skipIf(not have_root(), "requires root privileges")
+@unittest.skipIf(not is_redhat(), "requires Fedora-like OS")
 class MountsApiBindTests(MountsTestsBase):
     """
     Mount tests for snapshot set members and fstab entries that lie beneath
