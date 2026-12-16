@@ -860,6 +860,287 @@ class UtabReaderTests(unittest.TestCase):
             self.assertEqual(repr(utab), f"UtabReader(path='{utab.path}')")
 
 
+class _FakeSnapshot:
+    """A minimal stand-in for a ``Snapshot`` with a mount point."""
+
+    def __init__(self, mount_point, devpath):
+        self.mount_point = mount_point
+        self.devpath = devpath
+
+
+class _FakeSnapshotSet:
+    """A minimal stand-in for a ``SnapshotSet`` with mounted members."""
+
+    def __init__(self, name, members):
+        self.name = name
+        self.snapshots = [_FakeSnapshot(mp, devpath) for mp, devpath in members]
+
+    @property
+    def mount_points(self):
+        """The list of mount points in this snapshot set."""
+        return [s.mount_point for s in self.snapshots if s.mount_point]
+
+    def snapshot_by_mount_point(self, mount_point):
+        """Return the snapshot corresponding to ``mount_point``."""
+        for snapshot in self.snapshots:
+            if snapshot.mount_point == mount_point:
+                return snapshot
+        raise snapm.SnapmNotFoundError(f"No snapshot for {mount_point}")
+
+
+class NormalizeMountPointTests(unittest.TestCase):
+    """Tests for normalize_mount_point()."""
+
+    def test_redundant_forms_normalise_to_the_same_path(self):
+        """Test that the forms naming one directory compare equal."""
+        for path, expected in (
+            ("/", "/"),
+            ("//", "/"),
+            ("///", "/"),
+            ("/.", "/"),
+            ("/opt", "/opt"),
+            ("/opt/", "/opt"),
+            ("/opt//", "/opt"),
+            ("//opt", "/opt"),
+            ("///opt", "/opt"),
+            ("/opt/.", "/opt"),
+            ("/run/data/", "/run/data"),
+            ("/run//data", "/run/data"),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(snapm.normalize_mount_point(path), expected)
+
+    def test_dotdot_is_not_collapsed(self):
+        """
+        Test that a ".." component is left alone. It applies to whatever
+        the preceding component resolves to, so collapsing it lexically
+        renames the path when a symbolic link precedes it.
+        """
+        for path in (
+            "/var/../opt",
+            "/srv/link/../data",
+            "/opt/..",
+            "/../opt",
+            # Left as written even where another component could be
+            # collapsed: the path is handed to mount(8) as it stands.
+            "/srv/link/../data/",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(snapm.normalize_mount_point(path), path)
+
+    def test_relative_paths_are_returned_unchanged(self):
+        """Test that a non-absolute mount point is left alone."""
+        for path in ("none", "swap", ""):
+            with self.subTest(path=path):
+                self.assertEqual(snapm.normalize_mount_point(path), path)
+
+    def test_distinct_paths_stay_distinct(self):
+        """Test that normalisation does not merge different mount points."""
+        self.assertNotEqual(
+            snapm.normalize_mount_point("/run/data"),
+            snapm.normalize_mount_point("/run/data/logs"),
+        )
+        self.assertNotEqual(
+            snapm.normalize_mount_point("/run"),
+            snapm.normalize_mount_point("/run-data"),
+        )
+
+
+class BuildSnapsetMountListTests(unittest.TestCase):
+    """Tests for build_snapset_mount_list()."""
+
+    @contextmanager
+    def _fstab(self, lines):
+        """Yield an ``FsTabReader`` for an fstab containing ``lines``."""
+        with tempfile.NamedTemporaryFile(
+            prefix="fstab_", mode="w", encoding="utf8"
+        ) as tmp:
+            tmp.write("# Test fstab\n")
+            for line in lines:
+                tmp.write(f"{line}\n")
+            tmp.flush()
+            yield snapm.FsTabReader(tmp.name)
+
+    def test_fstab_member_uses_fstab_type_and_options(self):
+        """A member listed in the fstab is mounted with the fstab values."""
+        snapset = _FakeSnapshotSet("set0", [("/opt", "/dev/vg/opt-snap")])
+        with self._fstab(
+            [
+                "/dev/vg/root / xfs defaults 0 0",
+                "/dev/vg/opt /opt ext4 noatime 0 0",
+            ]
+        ) as fstab:
+            mount_list = snapm.build_snapset_mount_list(snapset, fstab)
+        self.assertEqual(
+            mount_list, [("/dev/vg/opt-snap", "/opt", "ext4", "noatime")]
+        )
+
+    @patch("snapm._snapm.get_device_fstype", return_value="ext4")
+    def test_non_fstab_member_is_mounted(self, _mock_fstype):
+        """A member with no fstab entry is still mounted (#1078)."""
+        snapset = _FakeSnapshotSet("set0", [("/mnt/test", "/dev/vg/test-snap")])
+        with self._fstab(["/dev/vg/root / xfs defaults 0 0"]) as fstab:
+            mount_list = snapm.build_snapset_mount_list(snapset, fstab)
+        self.assertEqual(
+            mount_list, [("/dev/vg/test-snap", "/mnt/test", "ext4", "defaults")]
+        )
+
+    @patch("snapm._snapm.get_device_fstype", return_value="ext4")
+    def test_non_fstab_member_ordered_before_nested_mounts(self, _mock_fstype):
+        """A member with no fstab entry is mounted before what nests in it."""
+        snapset = _FakeSnapshotSet("set0", [("/var", "/dev/vg/var-snap")])
+        with self._fstab(
+            [
+                "/dev/vg/root / xfs defaults 0 0",
+                "/dev/vg/home /home ext4 defaults 0 0",
+                "/dev/vg/log /var/log ext4 defaults 0 0",
+            ]
+        ) as fstab:
+            mount_list = snapm.build_snapset_mount_list(snapset, fstab)
+        self.assertEqual(
+            [mount[1] for mount in mount_list], ["/home", "/var", "/var/log"]
+        )
+
+    @patch("snapm._snapm.get_device_fstype", return_value="ext4")
+    def test_nested_non_fstab_members_are_ordered(self, _mock_fstype):
+        """Members with no fstab entry are ordered against each other."""
+        snapset = _FakeSnapshotSet(
+            "set0",
+            [
+                ("/var/lib/db", "/dev/vg/db-snap"),
+                ("/var", "/dev/vg/var-snap"),
+            ],
+        )
+        with self._fstab(["/dev/vg/root / xfs defaults 0 0"]) as fstab:
+            mount_list = snapm.build_snapset_mount_list(snapset, fstab)
+        self.assertEqual([mount[1] for mount in mount_list], ["/var", "/var/lib/db"])
+
+    @patch(
+        "snapm._snapm.get_device_fstype",
+        side_effect=snapm.SnapmNotFoundError("no device"),
+    )
+    def test_non_fstab_member_unprobeable_type_is_auto(self, _mock_fstype):
+        """A member whose type cannot be probed is mounted with "auto"."""
+        snapset = _FakeSnapshotSet("set0", [("/mnt/test", "/dev/vg/test-snap")])
+        with self._fstab(["/dev/vg/root / xfs defaults 0 0"]) as fstab:
+            mount_list = snapm.build_snapset_mount_list(snapset, fstab)
+        self.assertEqual(
+            mount_list, [("/dev/vg/test-snap", "/mnt/test", "auto", "defaults")]
+        )
+
+    @patch("snapm._snapm.get_device_fstype", return_value="")
+    def test_non_fstab_member_unrecognised_type_is_auto(self, _mock_fstype):
+        """A member with an unrecognised type is mounted with "auto"."""
+        snapset = _FakeSnapshotSet("set0", [("/mnt/test", "/dev/vg/test-snap")])
+        with self._fstab(["/dev/vg/root / xfs defaults 0 0"]) as fstab:
+            mount_list = snapm.build_snapset_mount_list(snapset, fstab)
+        self.assertEqual(
+            mount_list, [("/dev/vg/test-snap", "/mnt/test", "auto", "defaults")]
+        )
+
+    def test_fstab_member_with_a_trailing_slash_is_matched(self):
+        """
+        An fstab mount point with a trailing slash names the same directory
+        as the member and must not be mounted over it (#1081).
+        """
+        snapset = _FakeSnapshotSet("set0", [("/opt", "/dev/vg/opt-snap")])
+        with self._fstab(
+            [
+                "/dev/vg/root / xfs defaults 0 0",
+                "/dev/vg/opt /opt/ ext4 noatime 0 0",
+            ]
+        ) as fstab:
+            mount_list = snapm.build_snapset_mount_list(snapset, fstab)
+        self.assertEqual(mount_list, [("/dev/vg/opt-snap", "/opt", "ext4", "noatime")])
+
+    def test_member_with_a_trailing_slash_is_matched(self):
+        """
+        A member mount point with a trailing slash is matched against the
+        fstab entry for the same directory (#1081).
+        """
+        snapset = _FakeSnapshotSet("set0", [("/opt/", "/dev/vg/opt-snap")])
+        with self._fstab(
+            [
+                "/dev/vg/root / xfs defaults 0 0",
+                "/dev/vg/opt /opt ext4 noatime 0 0",
+            ]
+        ) as fstab:
+            mount_list = snapm.build_snapset_mount_list(snapset, fstab)
+        self.assertEqual(mount_list, [("/dev/vg/opt-snap", "/opt", "ext4", "noatime")])
+
+    @patch("snapm._snapm.get_device_fstype", return_value="ext4")
+    def test_unnormalised_paths_do_not_duplicate_a_member(self, _mock_fstype):
+        """
+        Redundant path components name the same mount point, and must not
+        add the member a second time (#1081).
+        """
+        for where in ("/opt/", "//opt", "/opt/.", "/opt//"):
+            with self.subTest(where=where):
+                snapset = _FakeSnapshotSet("set0", [("/opt", "/dev/vg/opt-snap")])
+                with self._fstab(
+                    [
+                        "/dev/vg/root / xfs defaults 0 0",
+                        f"/dev/vg/opt {where} ext4 defaults 0 0",
+                    ]
+                ) as fstab:
+                    mount_list = snapm.build_snapset_mount_list(snapset, fstab)
+                self.assertEqual(
+                    mount_list, [("/dev/vg/opt-snap", "/opt", "ext4", "defaults")]
+                )
+
+    def test_nested_mount_points_stay_distinct(self):
+        """
+        Normalisation must not merge a nested mount point into its parent.
+        """
+        snapset = _FakeSnapshotSet("set0", [("/run/data", "/dev/vg/data-snap")])
+        with self._fstab(
+            [
+                "/dev/vg/root / xfs defaults 0 0",
+                "/dev/vg/data /run/data/ ext4 defaults 0 0",
+                "/dev/vg/logs /run/data/logs/ ext4 defaults 0 0",
+            ]
+        ) as fstab:
+            mount_list = snapm.build_snapset_mount_list(snapset, fstab)
+        self.assertEqual(
+            mount_list,
+            [
+                ("/dev/vg/data-snap", "/run/data", "ext4", "defaults"),
+                ("/dev/vg/logs", "/run/data/logs", "ext4", "defaults"),
+            ],
+        )
+
+    def test_root_entry_is_excluded_however_it_is_written(self):
+        """
+        A root fstab entry is excluded whatever redundant form it takes.
+        """
+        for where in ("/", "//", "/."):
+            with self.subTest(where=where):
+                snapset = _FakeSnapshotSet("set0", [])
+                with self._fstab([f"/dev/vg/root {where} xfs defaults 0 0"]) as fstab:
+                    mount_list = snapm.build_snapset_mount_list(snapset, fstab)
+                self.assertEqual(mount_list, [])
+
+    def test_non_fstab_root_member_is_excluded(self):
+        """A root member with no fstab entry is not added to the mount list."""
+        snapset = _FakeSnapshotSet("set0", [("/", "/dev/vg/root-snap")])
+        with self._fstab(["/dev/vg/boot /boot ext4 defaults 0 0"]) as fstab:
+            mount_list = snapm.build_snapset_mount_list(snapset, fstab)
+        self.assertEqual(mount_list, [("/dev/vg/boot", "/boot", "ext4", "defaults")])
+
+    def test_swap_and_root_entries_are_excluded(self):
+        """Root and swap fstab entries are not added to the mount list."""
+        snapset = _FakeSnapshotSet("set0", [])
+        with self._fstab(
+            [
+                "/dev/vg/root / xfs defaults 0 0",
+                "/dev/vg/swap none swap defaults 0 0",
+                "/dev/vg/boot /boot ext4 defaults 0 0",
+            ]
+        ) as fstab:
+            mount_list = snapm.build_snapset_mount_list(snapset, fstab)
+        self.assertEqual(mount_list, [("/dev/vg/boot", "/boot", "ext4", "defaults")])
+
+
 @unittest.skipIf(not have_root(), "requires root privileges")
 class SnapmTests(unittest.TestCase):
     """Test snapm module with devices"""

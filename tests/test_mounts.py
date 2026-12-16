@@ -153,6 +153,173 @@ class MountsTestsSimple(unittest.TestCase):
             mounts._get_xfs_quota_options(dev)
 
 
+class PathWithinTests(unittest.TestCase):
+    """
+    Tests for the path containment predicate.
+    """
+
+    def test_path_is_prefix_or_beneath_it(self):
+        """Tests that a path and its descendants are within a prefix."""
+        for path, prefix in (
+            ("/run", "/run"),
+            ("/run/", "/run/"),
+            ("/run/data", "/run"),
+            ("/run/data", "/run/"),
+            ("/run/data/logs", "/run"),
+            ("/run/data/logs", "/run/data"),
+        ):
+            with self.subTest(path=path, prefix=prefix):
+                self.assertTrue(mounts._path_within(path, prefix))
+
+    def test_shared_textual_prefix_is_not_within(self):
+        """Tests that matching is on whole path components."""
+        for path, prefix in (
+            ("/run-data", "/run"),
+            ("/devel", "/dev"),
+            ("/srv/dev", "/dev"),
+            ("/run", "/run/data"),
+            ("/", "/run"),
+        ):
+            with self.subTest(path=path, prefix=prefix):
+                self.assertFalse(mounts._path_within(path, prefix))
+
+
+class SuppliedByApiBindTests(unittest.TestCase):
+    """
+    Tests for the API bind mount supply predicate.
+    """
+
+    def test_api_paths_and_their_descendants_are_supplied(self):
+        """Tests that an API path and anything beneath it are supplied."""
+        for path in (
+            "/dev",
+            "/proc",
+            "/run",
+            "/sys",
+            "/dev/shm",
+            "/dev/hugepages",
+            "/run/netns/netns-0",
+            "/sys/fs/cgroup",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(
+                    mounts._supplied_by_api_bind(path, set(), mounts._BIND_MOUNTS)
+                )
+
+    def test_other_paths_are_not_supplied(self):
+        """Tests that paths outside the API file systems are not supplied."""
+        for path in (
+            "/",
+            "/boot",
+            "/home",
+            "/opt",
+            "/var/lib/containers/storage/overlay",
+            # A path that merely shares a prefix with an API path is not
+            # beneath it.
+            "/devel",
+            "/run-data",
+            "/srv/dev",
+        ):
+            with self.subTest(path=path):
+                self.assertFalse(
+                    mounts._supplied_by_api_bind(path, set(), mounts._BIND_MOUNTS)
+                )
+
+    def test_member_is_not_supplied(self):
+        """Tests that a member beneath an API path is not supplied."""
+        self.assertFalse(
+            mounts._supplied_by_api_bind("/run/data", {"/run/data"}, mounts._BIND_MOUNTS)
+        )
+
+    def test_path_beneath_a_member_is_not_supplied(self):
+        """
+        Tests that a member occludes the bind mount, so a path beneath the
+        member is no longer supplied by it (#1080).
+        """
+        members = {"/run/data"}
+        self.assertFalse(
+            mounts._supplied_by_api_bind("/run/data/logs", members, mounts._BIND_MOUNTS)
+        )
+        # A sibling of the member is still supplied by the bind mount.
+        self.assertTrue(
+            mounts._supplied_by_api_bind("/run/other", members, mounts._BIND_MOUNTS)
+        )
+        self.assertTrue(
+            mounts._supplied_by_api_bind("/dev/shm", members, mounts._BIND_MOUNTS)
+        )
+
+    def test_root_member_does_not_occlude_the_binds(self):
+        """
+        Tests that the root member does not count as occluding an API bind
+        mount: it is mounted before the binds are made, so it lies beneath
+        them. Every absolute path is within '/', so reading it as a
+        covering member would disable the skip entirely.
+        """
+        for members in ({"/"}, {"/", "/var"}, {"/", "/run/data"}):
+            with self.subTest(members=members):
+                self.assertTrue(
+                    mounts._supplied_by_api_bind(
+                        "/dev/shm", members, mounts._BIND_MOUNTS
+                    )
+                )
+                self.assertTrue(
+                    mounts._supplied_by_api_bind(
+                        "/sys/fs/cgroup", members, mounts._BIND_MOUNTS
+                    )
+                )
+
+    def test_a_bind_that_was_not_made_supplies_nothing(self):
+        """
+        Tests that only the binds that were actually made are taken to
+        supply a path: one that _bind_api_filesystems() passed over
+        supplies nothing, so what belongs beneath it is still mounted.
+        """
+        # No bind at all was made.
+        self.assertFalse(mounts._supplied_by_api_bind("/dev/shm", set(), []))
+        # The /dev bind was made but the /run bind was not.
+        self.assertTrue(mounts._supplied_by_api_bind("/dev/shm", set(), ["/dev"]))
+        self.assertFalse(mounts._supplied_by_api_bind("/run/data", set(), ["/dev"]))
+
+
+class MountAutoFsTypeTests(unittest.TestCase):
+    """
+    Tests for the handling of the "auto" file system type by ``_mount()``.
+    """
+
+    @unittest.mock.patch("snapm.manager._mounts._run_mount")
+    @unittest.mock.patch("snapm.manager._mounts.get_device_fstype")
+    def test_auto_fstype_is_probed(self, mock_fstype, mock_run_mount):
+        """
+        Tests that an "auto" file system type is replaced by the probed
+        type, so that an XFS file system is mounted with quota options.
+        """
+        mock_fstype.return_value = "xfs"
+        with unittest.mock.patch(
+            "snapm.manager._mounts._get_xfs_quota_options", return_value="uquota"
+        ):
+            mounts._mount("/dev/test", "/mnt/test", fstype="auto")
+
+        mock_fstype.assert_called_once_with("/dev/test")
+        mount_cmd = mock_run_mount.call_args.args[0]
+        self.assertIn("--type", mount_cmd)
+        self.assertEqual(mount_cmd[mount_cmd.index("--type") + 1], "xfs")
+        self.assertIn("nouuid,uquota", mount_cmd[mount_cmd.index("--options") + 1])
+
+    @unittest.mock.patch("snapm.manager._mounts._run_mount")
+    @unittest.mock.patch("snapm.manager._mounts.get_device_fstype")
+    def test_auto_fstype_is_kept_when_probe_fails(self, mock_fstype, mock_run_mount):
+        """
+        Tests that an "auto" file system type is left for mount(8) to work
+        out when the source cannot be probed.
+        """
+        mock_fstype.side_effect = snapm.SnapmPathError("not a block device")
+
+        mounts._mount("nfs.example.com:/export", "/mnt/test", fstype="auto")
+
+        mount_cmd = mock_run_mount.call_args.args[0]
+        self.assertEqual(mount_cmd[mount_cmd.index("--type") + 1], "auto")
+
+
 @unittest.skipIf(not have_root(), "requires root privileges")
 @unittest.skipIf(not is_redhat(), "requires Fedora-like OS")
 class MountsTestsBase(unittest.TestCase):
@@ -168,6 +335,13 @@ class MountsTestsBase(unittest.TestCase):
     snapset_name = "mntset0"
     snapset_time = 1707923088
 
+    # The subset of mount_volumes to write to the fake /etc/fstab, or None
+    # to write all of them.
+    fstab_volumes = None
+
+    # Verbatim fstab lines to append after the volume entries.
+    extra_fstab_lines = ()
+
     # Need executables in /?
     need_exec = False
 
@@ -175,13 +349,18 @@ class MountsTestsBase(unittest.TestCase):
         """
         Set up a fake /etc/fstab to be used for the duration of the test run.
         """
+        fstab_volumes = (
+            self.mount_volumes if self.fstab_volumes is None else self.fstab_volumes
+        )
         self._tmp_fstab = tempfile.NamedTemporaryFile(
             prefix="fstab_", delete=False, mode="w", encoding="utf8"
         ).name
         with open(self._tmp_fstab, "w", encoding="utf8") as file:
             file.write("# Test fstab\n")
-            for origin, mp in self.mount_volumes:
+            for origin, mp in fstab_volumes:
                 file.write(f"/dev/{_VG_NAME}/{origin}\t{mp}\text4\tdefaults 0 0\n")
+            for line in self.extra_fstab_lines:
+                file.write(f"{line}\n")
         run(["mount", "--bind", self._tmp_fstab, ETC_FSTAB], check=True)
 
     def _clear_fstab(self):
@@ -269,6 +448,12 @@ class MountsTestsBase(unittest.TestCase):
         self.addCleanup(self._umount_mount_point, mount_point)
         return mount_point
 
+    def prepare_volumes(self):
+        """
+        Hook for subclasses to populate the origin volumes before they are
+        snapshotted. Does nothing by default.
+        """
+
     def setUp(self):
         log.debug("Preparing %s", self._testMethodName)
 
@@ -293,6 +478,10 @@ class MountsTestsBase(unittest.TestCase):
                     # ./~ Keep it working 'til tomorrow; it might be wrong but no one will know. ./~
                     run(["dnf", "-y", "install", "--use-host-config", "--installroot", tempdir, "busybox"], check=True)
                     run([os.path.join(tempdir, "bin", "busybox"), "--install", os.path.join(tempdir, "bin")], check=True)
+
+        # 3b. Let a subclass populate the origin volumes before they are
+        # snapshotted. Each origin is mounted at <lvm.mount_root>/<name>.
+        self.prepare_volumes()
 
         # 4. Setup fake snapshot set
         snapset_name = self.snapset_name
@@ -950,6 +1139,250 @@ class MountsTests(MountsTestsBase):
         self.assertIsInstance(sm, mounts.SysMount)
         self.assertEqual(sm.root, "/")
         self.assertEqual(sm.snapset, None)
+
+
+@unittest.skipIf(not have_root(), "requires root privileges")
+@unittest.skipIf(not is_redhat(), "requires Fedora-like OS")
+class MountsNonFsTabMemberTests(MountsTestsBase):
+    """
+    Mount tests for a snapshot set member that /etc/fstab does not list
+    (#1078).
+    """
+    # '/opt' is a member of the snapshot set, but the fstab only lists '/'.
+    fstab_volumes = (("root", "/"),)
+
+    def test_mount_includes_member_absent_from_fstab(self):
+        """
+        Tests that a snapshot set member with no fstab entry is mounted,
+        rather than passed over, leaving the set reported as unmounted.
+        """
+        mount_obj = self.mounts.mount(self.snapset)
+
+        opt_path = os.path.join(mount_obj.root, "opt")
+        self.assertTrue(os.path.ismount(opt_path))
+
+        # The mounted device is the snapshot of /opt, not its origin.
+        opt_snapshot = self.snapset.snapshot_by_mount_point("/opt")
+        entry = snapm.MountInfoReader().lookup_mount_point(opt_path)
+        self.assertIsNotNone(entry)
+        self.assertEqual(entry.devno, os.stat(opt_snapshot.devpath).st_rdev)
+
+        # The set now reads as mounted, so destructive operations are
+        # refused for as long as the mount tree is up.
+        self.assertTrue(self.snapset.snapshot_mounted)
+        with self.assertRaises(snapm.SnapmBusyError):
+            self.manager.delete_snapshot_set(name=self.snapset_name)
+
+        self.mounts.umount(self.snapset)
+        self.assertFalse(os.path.ismount(opt_path))
+
+    def test_discovery_reports_no_missing_submounts(self):
+        """
+        Tests that a set with a member absent from the fstab is discovered
+        without the missing submount warning.
+        """
+        _ = self.mounts.mount(self.snapset)
+
+        with self.assertLogs(mounts._log, level="WARNING") as cm:
+            # assertLogs() fails a block that logs nothing, so make sure
+            # there is always a record for it to collect.
+            mounts._log.warning("Checking for missing submounts")
+            new_mounts = mounts.Mounts(
+                self.manager,
+                self.mounts_root_dir,
+                self.mount_state_dir,
+                self.mount_lock_dir,
+            )
+            log_output = "\n".join(cm.output)
+            self.assertNotIn("Missing snapshot set submounts", log_output)
+
+        self.assertEqual(len(new_mounts._mounts), 1)
+
+
+@unittest.skipIf(not have_root(), "requires root privileges")
+@unittest.skipIf(not is_redhat(), "requires Fedora-like OS")
+class MountsFsTabTrailingSlashTests(MountsTestsBase):
+    """
+    Mount tests for an /etc/fstab mount point written with a trailing
+    slash (#1081).
+    """
+    # The fstab names '/opt/', which is the member mount point '/opt'.
+    fstab_volumes = (
+        ("root", "/"),
+        ("opt", "/opt/"),
+    )
+
+    def test_member_is_not_mounted_over_by_its_origin(self):
+        """
+        Tests that an fstab entry naming a member's mount point with a
+        trailing slash is recognised as the member, rather than keeping the
+        origin device and being mounted over the snapshot.
+        """
+        mount_obj = self.mounts.mount(self.snapset)
+
+        opt_path = os.path.join(mount_obj.root, "opt")
+        self.assertTrue(os.path.ismount(opt_path))
+
+        # The snapshot is what is mounted, not the origin.
+        opt_snapshot = self.snapset.snapshot_by_mount_point("/opt")
+        entry = snapm.MountInfoReader().lookup_mount_point(opt_path)
+        self.assertIsNotNone(entry)
+        self.assertEqual(entry.devno, os.stat(opt_snapshot.devpath).st_rdev)
+        self.assertNotEqual(
+            entry.devno, os.stat(f"/dev/{_VG_NAME}/opt").st_rdev
+        )
+
+        # One mount only: the origin is not stacked over the snapshot.
+        pmr = mounts.ProcMountsReader()
+        opt_mounts = [
+            mnt for mnt in pmr.submounts(mount_obj.root) if mnt.where == opt_path
+        ]
+        self.assertEqual(len(opt_mounts), 1, f"stacked mounts at {opt_path}")
+
+        self.mounts.umount(self.snapset)
+
+
+@unittest.skipIf(not have_root(), "requires root privileges")
+@unittest.skipIf(not is_redhat(), "requires Fedora-like OS")
+class MountsApiBindTests(MountsTestsBase):
+    """
+    Mount tests for snapshot set members and fstab entries that lie beneath
+    an API file system bind mount (#1080).
+    """
+    # A member mount point beneath '/run', listed in neither the fstab nor
+    # the API bind mounts.
+    member_dir = "/run/snapm-test-data"
+    # A non-member file system nested inside the member: the member mount
+    # occludes the API bind here, so the bind can no longer supply it.
+    nested_dir = member_dir + "/logs"
+
+    volumes = ("root", "logs")
+    thin_volumes = ("opt",)
+    mount_volumes = (
+        ("root", "/"),
+        ("opt", member_dir),
+    )
+    fstab_volumes = (
+        ("root", "/"),
+        ("logs", nested_dir),
+    )
+    # A host level override of an API submount: the bind carries the host's
+    # /dev/shm in, so this entry must not be mounted a second time.
+    extra_fstab_lines = ("tmpfs\t/dev/shm\ttmpfs\tdefaults 0 0",)
+
+    @staticmethod
+    def _rmdir_quietly(path):
+        """Remove ``path``, logging rather than raising on failure."""
+        try:
+            os.rmdir(path)
+        except OSError as err:
+            log.warning("Could not remove %s: %s", path, err)
+
+    def prepare_volumes(self):
+        """
+        Create the nested mount point inside the member's origin volume, so
+        that it is present in the snapshot taken of it.
+        """
+        os.makedirs(
+            os.path.join(self._lvm.mount_root, "opt", "logs"), exist_ok=True
+        )
+
+    def setUp(self):
+        # The member's mount point lives in the host's /run, which is what
+        # the bind makes visible inside the tree. Registered before the base
+        # class cleanups so that it runs after them, once the tree is down:
+        # the directory is a mount point until then.
+        os.makedirs(self.member_dir, exist_ok=True)
+        self.addCleanup(self._rmdir_quietly, self.member_dir)
+        super().setUp()
+
+    def test_member_under_api_bind_is_not_shadowed(self):
+        """
+        Tests that a member beneath an API bind mount shows the snapshot,
+        rather than being covered by the host's bind mount.
+        """
+        mount_obj = self.mounts.mount(self.snapset)
+
+        member_path = os.path.join(mount_obj.root, self.member_dir.lstrip("/"))
+        self.assertTrue(os.path.ismount(member_path))
+
+        # The topmost mount at the member's mount point is the snapshot, not
+        # the host directory the bind mount carried in.
+        member_snapshot = self.snapset.snapshot_by_mount_point(self.member_dir)
+        entry = snapm.MountInfoReader().lookup_mount_point(member_path)
+        self.assertIsNotNone(entry)
+        self.assertEqual(entry.devno, os.stat(member_snapshot.devpath).st_rdev)
+
+        self.assertTrue(self.snapset.snapshot_mounted)
+
+        self.mounts.umount(self.snapset)
+        self.assertFalse(os.path.ismount(member_path))
+
+    def test_non_member_nested_in_a_member_is_mounted(self):
+        """
+        Tests that a non-member fstab entry nested inside a member beneath
+        an API bind mount is mounted. The member occludes the bind at that
+        path, so the bind no longer supplies what is under it (#1080).
+        """
+        mount_obj = self.mounts.mount(self.snapset)
+
+        nested_path = os.path.join(mount_obj.root, self.nested_dir.lstrip("/"))
+        self.assertTrue(os.path.ismount(nested_path))
+
+        # The nested entry is not a member, so the origin device named by
+        # the fstab is what is mounted there, over the top of the member.
+        entry = snapm.MountInfoReader().lookup_mount_point(nested_path)
+        self.assertIsNotNone(entry)
+        self.assertEqual(
+            entry.devno, os.stat(f"/dev/{_VG_NAME}/logs").st_rdev
+        )
+
+        self.mounts.umount(self.snapset)
+        self.assertFalse(os.path.ismount(nested_path))
+
+    def test_skip_follows_the_binds_that_were_made(self):
+        """
+        Tests that the skip is decided from the API binds that were made,
+        not from the ones that were wanted. A bind the snapshot root had no
+        directory to receive supplies nothing (#1080).
+        """
+        # Make every API bind be passed over, as _bind_api_filesystems()
+        # does when the host path is not a mount point or the snapshot root
+        # has no directory to mount it on.
+        with unittest.mock.patch.object(
+            mounts.Mount, "_bind_api_filesystems", return_value=[]
+        ):
+            with self.assertLogs(mounts._log, level="DEBUG") as cm:
+                self.mounts.mount(self.snapset)
+
+        # Nothing may be skipped as already supplied: no bind was made.
+        self.assertNotIn("is provided by an API file system", "\n".join(cm.output))
+
+        self.mounts.umount(self.snapset)
+
+    def test_non_member_under_api_bind_is_not_remounted(self):
+        """
+        Tests that an fstab entry beneath an API bind mount is left to the
+        bind mount, which carries the host's own mount in.
+        """
+        mount_obj = self.mounts.mount(self.snapset)
+
+        shm_path = os.path.join(mount_obj.root, "dev", "shm")
+        self.assertTrue(os.path.ismount(shm_path))
+
+        # The mount present is the host's own /dev/shm, carried in by the
+        # bind mount.
+        self.assertEqual(os.stat(shm_path).st_dev, os.stat("/dev/shm").st_dev)
+
+        # Exactly one mount at the path: the fstab entry would have stacked
+        # a second, empty tmpfs on top of the bind. Checking the mount table
+        # rather than the visible file system catches the stacked mount
+        # whichever of the two ends up uppermost.
+        pmr = mounts.ProcMountsReader()
+        shm_mounts = [mnt for mnt in pmr.submounts(mount_obj.root) if mnt.where == shm_path]
+        self.assertEqual(len(shm_mounts), 1, f"stacked mounts at {shm_path}")
+
+        self.mounts.umount(self.snapset)
 
 
 @unittest.skipIf(not have_root(), "requires root privileges")
