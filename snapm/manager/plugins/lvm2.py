@@ -10,8 +10,8 @@ LVM2 snapshot manager plugins
 """
 
 from os.path import exists as path_exists, join as path_join, isabs as path_isabs
-from os import stat, major as dev_major, environ
-from subprocess import run, CalledProcessError
+from os import stat, major as dev_major, environ, PathLike
+from subprocess import run, CalledProcessError, PIPE
 from json import loads, JSONDecodeError
 from math import floor
 from stat import S_ISBLK
@@ -47,6 +47,9 @@ from snapm.manager.plugins import (
     mount_point_space_used,
     format_snapshot_name,
     encode_mount_point,
+    log_debug_command,
+    log_debug_command_output,
+    log_debug_command_error,
 )
 
 #: Maximum length for LVM2 LV names
@@ -276,6 +279,23 @@ def _decode_stderr(err):
               member.
     """
     return err.stderr.decode("utf8").strip()
+
+
+def _stream_text(stream):
+    """
+    Return the content of a captured command output stream as a stripped
+    string, for use in diagnostic messages.
+
+    :param stream: A captured output stream: ``bytes`` for binary mode,
+                   ``str`` for text mode, or ``None`` if not captured.
+    :returns: The stream content as a stripped string. Bytes that are not
+              valid UTF-8 are replaced rather than raising an exception.
+    """
+    if not stream:
+        return ""
+    if isinstance(stream, bytes):
+        stream = stream.decode("utf8", errors="replace")
+    return stream.strip()
 
 
 def _check_lvm_present():
@@ -517,16 +537,45 @@ class _Lvm2(Plugin):
         caller's ``env`` value is merged with the dictionary passed to the
         underlying ``run()`` call, potentially overriding the values contained
         in ``self._env``.
+
+        The command must be passed as a sequence of program arguments, either
+        positionally or as the ``args`` keyword argument: the string and
+        path-like forms accepted by ``run()`` are rejected.
+
+        :raises: ``SnapmPluginError`` if no command is given, or the command is
+                 a string or path-like object.
         """
+        if popenargs:
+            cmd_args = popenargs[0]
+        elif "args" in kwargs:
+            cmd_args = kwargs["args"]
+        else:
+            raise SnapmPluginError("No LVM2 command specified")
+        if isinstance(cmd_args, (str, bytes, PathLike)):
+            raise SnapmPluginError(
+                "LVM2 commands must be a sequence of program arguments, "
+                f"not {type(cmd_args).__name__}"
+            )
         kwargs["env"] = self._env | kwargs["env"] if "env" in kwargs else self._env
-        return run(
-            *popenargs,
-            input=input,
-            capture_output=capture_output,
-            timeout=timeout,
-            check=check,
-            **kwargs,
-        )
+        log_debug_command(self.name, cmd_args)
+        try:
+            result = run(
+                *popenargs,
+                input=input,
+                capture_output=capture_output,
+                timeout=timeout,
+                check=check,
+                **kwargs,
+            )
+        except CalledProcessError as err:
+            # If the caller did not capture stderr, or the command wrote no
+            # error output, log the exit status instead.
+            err_msg = _stream_text(err.stderr) or f"exit status {err.returncode}"
+            log_debug_command_error(self.name, cmd_args, err_msg)
+            raise
+        if capture_output and result.stdout:
+            log_debug_command_output(self.name, _stream_text(result.stdout))
+        return result
 
     def _is_lvm_device(self, device):
         """
@@ -964,12 +1013,18 @@ class _Lvm2(Plugin):
             LVCONVERT_MERGE,
             name,
         ]
+        # Leave stdout connected to the terminal so that merge progress is
+        # displayed, but capture stderr so that failures can be reported.
         try:
-            self._run(lvconvert_cmd, capture_output=False, check=True)
+            lvconvert = self._run(lvconvert_cmd, stderr=PIPE, check=True)
         except CalledProcessError as err:
             raise SnapmCalloutError(
                 f"{LVCONVERT_CMD} failed with: {_decode_stderr(err)}"
             ) from err
+        # The merge has already succeeded: never fail on undecodable output.
+        warnings = _stream_text(lvconvert.stderr)
+        if warnings:
+            self._log_warn("%s: %s", LVCONVERT_CMD, warnings)
 
     def activate_snapshot(self, name):
         """
